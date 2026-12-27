@@ -1,0 +1,499 @@
+(() => {
+ const A=window.ALU,$=id=>document.getElementById(id),esc=A.esc;
+ const cfg=window.ALU_CONFIG||{},cloud=!!(cfg.supabaseUrl&&cfg.supabasePublishableKey);
+ let catalog=[],db=null,user=null,role='',company={nombre:'Carpintería de aluminio',nif:'',direccion:'',telefono:'',email:'',unit:'cm'};
+ let current=null,records=[],tab='editor',savedFingerprint='',busy=false,toastTimer,authGeneration=0,installEvent=null,emailKind='quote';
+ const clone=o=>JSON.parse(JSON.stringify(o));
+ const validEmail=s=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s).trim());
+ const key=()=>cloud?'alumedidas-draft-'+user?.id:'alumedidas-demo-draft';
+ const store=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{toast('No se pudo guardar en el dispositivo.')}};
+ const read=(k,fallback)=>{try{return JSON.parse(localStorage.getItem(k))??fallback}catch{return fallback}};
+ function toast(m){$('toast').textContent=m;$('toast').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').hidden=true,4500)}
+ function message(e){return e?.message||String(e||'Error desconocido')}
+ function fingerprint(){return JSON.stringify(current?.data)}
+ function persist(){if(current)store(key(),current)}
+ function fresh(){
+  current={id:A.id(),ref:A.ref(),revision:0,data:A.draft(company,company.unit||'cm')};
+  current.data.medidor=user?.email||'';savedFingerprint='';persist();renderEditor();
+ }
+ function switchTab(t){
+  if(t==='team'&&role!=='admin')return;
+  tab=t;document.querySelectorAll('.page').forEach(p=>p.hidden=p.id!==t);
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('selected',b.dataset.tab===t));
+  if(t==='editor'&&current)renderItems();
+  if(t==='list')refreshList();
+  if(t==='company')renderCompany();
+  if(t==='catalog')loadCatalog();
+  if(t==='team')loadTeam();
+  window.scrollTo({top:0,behavior:'smooth'});
+ }
+ function opts(values,selected){
+  return values.map(v=>'<option value="'+esc(v)+'"'+(String(v)===String(selected)?' selected':'')+'>'+esc(v)+'</option>').join('');
+ }
+ function field(label,idx,k,value,type='text',extra=''){
+  return '<label>'+esc(label)+'<input type="'+type+'" data-i="'+idx+'" data-k="'+k+'" value="'+esc(value??'')+'" '+extra+'></label>';
+ }
+ function select(label,idx,k,value,values){
+  return '<label>'+esc(label)+'<select data-i="'+idx+'" data-k="'+k+'">'+opts(values,value)+'</select></label>';
+ }
+ function area(label,idx,k,value){
+  return '<label class="wide">'+esc(label)+'<textarea data-i="'+idx+'" data-k="'+k+'" rows="2" maxlength="1500">'+esc(value)+'</textarea></label>';
+ }
+ function measure(label,n,k,i){
+  return field(label+' ('+current.data.unit+')',n,k,i[k]?A.dim(i[k],current.data.unit):'','number','min="0" step="any" inputmode="decimal"');
+ }
+ function panels(i){
+  const count=Math.max(0,Math.min(8,Math.floor(A.panelCount(i))));
+  i.paneles=Array.from({length:count},(_,n)=>i.paneles?.[n]||{tipo:'Por definir',ancho:0,alto:0});
+ }
+ function typeOptions(i){
+  const selected=i.tipoCatalogo?'custom:'+i.tipoCatalogo:i.tipo;
+  let html=Object.entries(A.types).map(([v,l])=>'<option value="'+esc(v)+'"'+(selected===v?' selected':'')+'>'+esc(l)+'</option>').join('');
+  for(const c of catalog.filter(c=>c.activo||c.id===i.tipoCatalogo))
+   html+='<option value="custom:'+esc(c.id)+'"'+(selected==='custom:'+c.id?' selected':'')+'>'+esc(c.nombre)+(c.activo?'':' (archivado)')+'</option>';
+  if(i.tipoCatalogo&&!catalog.some(c=>c.id===i.tipoCatalogo))
+   html+='<option selected value="custom:'+esc(i.tipoCatalogo)+'">'+esc(i.tipoNombre||'Tipo personalizado')+'</option>';
+  return html+'<option value="__add__">+ Añadir tipo personalizado</option>';
+ }
+ function setElementType(n,value){
+  const i=current.data.items[n];
+  if(value==='__add__'){renderItems();switchTab('catalog');return}
+  const custom=value.startsWith('custom:')?catalog.find(c=>c.id===value.slice(7)):null;
+  if(value.startsWith('custom:')&&!custom)return;
+  i.tipo=custom?custom.base:value;i.tipoCatalogo=custom?.id||'';i.tipoNombre=custom?.nombre||'';
+  i.apertura=(A.openings[i.tipo]||A.openings.otro)[0];
+  if(i.tipo==='cristal'||i.tipo==='mosquitera'){
+   i.hojas=1;i.mosTipo='Sin mosquitera';i.mosCantidad=0;i.mosPrecio=0;i.vidrioPrecio=0;i.vidrioArea=0;
+  }
+  persist();renderItems();
+ }
+ async function loadCatalog(){
+  if(cloud){
+   const {data,error}=await db.from('alu_tipos').select('id,nombre,base,activo').order('nombre');
+   if(error){toast('No se pudo cargar el catálogo. Comprueba la actualización SQL.');return}
+   catalog=data||[];
+  }else catalog=read('alumedidas-demo-catalog',[]);
+  renderCatalog();
+  if(current&&tab==='editor')renderItems();
+ }
+ function renderCatalog(){
+  $('catalog-base').innerHTML=Object.entries(A.types).filter(([k])=>k!=='otro').map(([k,v])=>'<option value="'+k+'">'+esc(v)+'</option>').join('')+'<option value="otro">Ficha genérica</option>';
+  const built=Object.values(A.types).map(n=>'<div class="catalog-row"><strong>'+esc(n)+'</strong><span class="muted">Incluido</span></div>').join('');
+  const custom=catalog.map(c=>'<div class="catalog-row"><div><strong>'+esc(c.nombre)+'</strong><div class="muted">Ficha '+esc(A.types[c.base]||c.base)+(c.activo?'':' · Archivado')+'</div></div>'+
+   ((!cloud||role==='admin')?'<button class="secondary" data-catalog-id="'+esc(c.id)+'" data-active="'+(!c.activo)+'">'+(c.activo?'Archivar':'Reactivar')+'</button>':'')+'</div>').join('');
+  $('catalog-list').innerHTML=built+custom;
+ }
+ async function addCatalog(){
+  const name=$('catalog-name').value.trim(),base=$('catalog-base').value;
+  if(!name||name.length>60||!Object.hasOwn(A.types,base))throw Error('Indica un nombre y una ficha válidos.');
+  if([...Object.values(A.types),...catalog.map(c=>c.nombre)].some(n=>n.toLocaleLowerCase('es')===name.toLocaleLowerCase('es')))throw Error('Ese nombre ya existe. Si está archivado, pide al administrador que lo reactive.');
+  if(cloud){
+   const {error}=await db.rpc('alu_tipo_crear',{p_nombre:name,p_base:base});if(error)throw error;
+   await loadCatalog();
+  }else{catalog.push({id:A.id(),nombre:name,base,activo:true});store('alumedidas-demo-catalog',catalog);renderCatalog()}
+  $('catalog-name').value='';toast('Tipo añadido al catálogo.');
+ }
+ async function toggleCatalog(id,active){
+  if(cloud){
+   const {error}=await db.rpc('alu_tipo_estado',{p_id:id,p_activo:active});if(error)throw error;
+   await loadCatalog();
+  }else{const c=catalog.find(c=>c.id===id);if(!c)return;c.activo=active;store('alumedidas-demo-catalog',catalog);renderCatalog()}
+  toast(active?'Tipo reactivado.':'Tipo archivado. Los partes anteriores se conservan.');
+ }
+ function renderItems(){
+  $('items').innerHTML=current.data.items.map((i,n)=>{
+   panels(i);
+   const shower=i.tipo==='mampara';
+   const open=A.openings[i.tipo]||A.openings.otro;
+   if(!open.includes(i.apertura))i.apertura=open[0];
+   let h='<article class="card item-card"><div class="item-title"><h3>'+esc(i.tipoNombre||A.types[i.tipo]||i.tipo)+' '+(n+1)+'</h3>'+
+    '<button class="danger" data-remove="'+n+'" type="button">Quitar</button></div><div class="grid">';
+   h+='<label>Tipo de elemento<select data-element-type="'+n+'">'+typeOptions(i)+'</select></label>';
+   h+=field('Ubicación (salón, baño…)',n,'ubicacion',i.ubicacion,'text','maxlength="120"');
+   h+=select(shower?'Apertura':i.tipo==='mosquitera'?'Tipo de mosquitera':'Sistema / apertura',n,'apertura',i.apertura,open);
+   if(!['cristal','mosquitera'].includes(i.tipo))h+=select('Sentido de apertura',n,'sentido',i.sentido,['Por definir','Izquierda','Derecha','Interior','Exterior','No aplica']);
+   if(shower){
+    h+=select('Forma de mampara',n,'layout',i.layout,A.layouts);
+    h+=field('Hojas fijas',n,'fijas',i.fijas,'number','min="0" max="8" step="1"');
+    h+=field('Hojas móviles',n,'moviles',i.moviles,'number','min="0" max="8" step="1"');
+   }else if(!['cristal','mosquitera'].includes(i.tipo))h+=field('Número de hojas',n,'hojas',i.hojas,'number','min="1" max="8" step="1"');
+   h+=field('Cantidad de elementos',n,'cantidad',i.cantidad,'number','min="1" max="999" step="1"');
+   h+=measure(shower?'Ancho / frente A':'Ancho',n,'ancho',i)+measure('Alto',n,'alto',i);
+   if(shower&&['Angular (L)','En U'].includes(i.layout))h+=measure('Lado B',n,'ladoB',i);
+   if(shower&&i.layout==='En U')h+=measure('Lado C',n,'ladoC',i);
+   if(i.tipo!=='mosquitera'){
+   h+=select('Tipo de cristal',n,'vidrio',i.vidrio,A.glass);
+   h+=field('Composición / cámara / seguridad',n,'vidrioDetalle',i.vidrioDetalle,'text','maxlength="160" placeholder="Ej. 4/16/4 bajo emisivo"');
+   h+=field('Espesor vidrio (mm)',n,'espesor',i.espesor,'text','maxlength="40" placeholder="Ej. 6 o 4/16/4"');
+   }
+   h+=field('Serie / perfil de aluminio',n,'serie',i.serie,'text','maxlength="100"');
+   h+=field('Color exterior / RAL',n,'colorExt',i.colorExt,'text','maxlength="80"');
+   h+=field('Color interior / RAL',n,'colorInt',i.colorInt,'text','maxlength="80"');
+   if(!['cristal','mosquitera'].includes(i.tipo)){
+   h+=select('Mosquitera',n,'mosTipo',i.mosTipo||'Sin mosquitera',['Sin mosquitera','Fija','Enrollable','Plisada','Corredera','Otra']);
+   if(i.mosTipo&&i.mosTipo!=='Sin mosquitera')h+=field('N.º mosquiteras por elemento',n,'mosCantidad',i.mosCantidad||1,'number','min="1" max="8" step="1"');
+   }
+   h+='</div><details><summary>Medidas y tipo de cada hoja</summary><div class="grid subgrid">';
+   i.paneles.forEach((p,k)=>{
+    h+='<div class="wide"><strong>Hoja '+(k+1)+'</strong></div><label>Tipo<select data-i="'+n+'" data-p="'+k+'" data-k="tipo">'+
+     opts(['Por definir','Fija','Móvil','Oscilobatiente','Abatible','Corredera'],p.tipo)+'</select></label>';
+    for(const k2 of ['ancho','alto'])h+='<label>'+esc(k2)+' ('+current.data.unit+')<input type="number" min="0" step="any" data-i="'+n+'" data-p="'+k+'" data-k="'+k2+'" value="'+esc(p[k2]?A.dim(p[k2],current.data.unit):'')+'"></label>';
+   });
+   h+='</div></details><details><summary>Oficina · precios y extras</summary><div class="grid subgrid">';
+   h+=select('Tarifa',n,'basePrecio',i.basePrecio,['unidad','m2']);
+   h+=field(['cristal','mosquitera'].includes(i.tipo)?'Precio base (€)':'Precio base sin cristal ni mosquitera (€)',n,'precio',i.precio,'number','min="0" step="0.01" inputmode="decimal"');
+   if(!['cristal','mosquitera'].includes(i.tipo)){
+   h+=field('Precio cristal (€/m²), opcional',n,'vidrioPrecio',i.vidrioPrecio||'','number','min="0" step="0.01"');
+   h+=field('Superficie real de cristal (m²), opcional',n,'vidrioArea',i.vidrioArea||'','number','min="0" step="any" placeholder="Vacío = superficie del hueco"');
+   }
+   if(i.mosTipo&&i.mosTipo!=='Sin mosquitera')h+=field('Precio por mosquitera (€)',n,'mosPrecio',i.mosPrecio||'','number','min="0" step="0.01"');
+   h+=field('Extras por elemento (€)',n,'extras',i.extras,'number','min="0" step="0.01" inputmode="decimal"');
+   h+='</div></details><p class="muted" id="line-'+n+'"></p><div class="grid">'+area('Notas del elemento',n,'notas',i.notas)+'</div></article>';
+   return h;
+  }).join('');
+  updateTotals();
+ }
+ function updateTotals(){
+  if(!current)return;
+  const t=A.totals(current.data);
+  t.lines.forEach((l,n)=>{let el=$('line-'+n);if(el)el.textContent='Superficie de cálculo por elemento: '+l.area.toFixed(3).replace('.',',')+' m² · Importe: '+A.money(l.total)});
+  $('totals').innerHTML='<div>Subtotal '+esc(A.money(t.subtotal))+' · Descuento '+esc(A.money(t.discount))+
+   '</div><div>Base '+esc(A.money(t.base))+' · IVA '+esc(A.money(t.tax))+'</div><strong>Total '+esc(A.money(t.total))+'</strong>';
+  const p=A.payments(current.data,t.total);
+  if(!current.data.items.every(i=>A.number(i.precio)>0)){
+   $('payment-totals').innerHTML='<span class="muted">Pendiente de valorar en oficina.</span>';
+  }else $('payment-totals').innerHTML='<div>Cobrado '+esc(A.money(p.paid))+' · '+esc(p.status)+'</div><strong>Pendiente '+esc(A.money(p.balance))+'</strong>';
+  $('payment-list').innerHTML=(current.data.pagos||[]).map((v,n)=>'<div class="payment-row"><div><strong>'+esc(v.tipo)+'</strong> · '+esc(A.date(v.fecha))+' · '+esc(A.money(v.importe))+
+   '<div class="muted">'+esc(v.metodo)+' '+esc(v.nota||'')+'</div></div><button class="danger" type="button" data-payment-remove="'+n+'">Quitar</button></div>').join('');
+ }
+ function renderEditor(){
+  if(!current)return;
+  const d=current.data;
+  $('editor-title').textContent=current.revision?'Editar presupuesto':'Nuevo parte';
+  $('reference').textContent=current.ref;
+  document.querySelectorAll('[data-field]').forEach(el=>{el.value=d[el.dataset.field]??''});
+  $('unit').value=d.unit;$('estado').value=d.estado;
+  renderItems();
+ }
+ function normalizeRow(r){
+  const data=clone(r.data);data.estado=r.estado;data.seguimiento=r.seguimiento||'';
+  if(data.fechaEnvio)data.fechaEnvio=data.fechaEnvio.slice(0,10);
+  return {id:r.id,ref:r.referencia,revision:r.revision,data,updated:r.actualizado};
+ }
+ async function refreshList(){
+  if(cloud){
+   if(!db||!user)return;
+   const {data,error}=await db.from('alu_partes').select('*').order('actualizado',{ascending:false});
+   if(error){toast('No se pudo cargar: '+message(error));return}
+   records=(data||[]).map(normalizeRow);
+  }else records=read('alumedidas-demo-records',[]);
+  renderList();
+ }
+ function renderList(){
+  const q=$('search').value.toLowerCase().trim(),f=$('filter').value,pf=$('payment-filter').value;
+  const counts={};for(const r of records)counts[r.data.estado]=(counts[r.data.estado]||0)+1;
+  $('stats').innerHTML=[['Por valorar',counts.pendiente_valorar||0],['Pendiente de enviar',counts.pendiente_envio||0],['Esperando respuesta',(counts.pendiente_respuesta||0)+(counts.enviado||0)],
+   ['Aceptados',counts.aceptado||0],['Sin respuesta',counts.sin_respuesta||0],['Rechazados',counts.rechazado||0]]
+   .map(([l,n])=>'<div class="stat"><b>'+n+'</b>'+esc(l)+'</div>').join('');
+  const filtered=records.filter(r=>{
+   const d=r.data,match=[r.ref,d.cliente,d.telefono,d.direccion,d.email].join(' ').toLowerCase().includes(q);
+   const stateMatch=!f||d.estado===f||(f==='enviado'&&!!d.fechaEnvio);
+   const payment=A.payments(d);
+   const paymentMatch=!pf||(pf==='partial'&&payment.status==='Pago parcial')||
+    (pf==='due'&&d.estado==='aceptado'&&payment.balance>0)||(pf==='paid'&&payment.status==='Pagado');
+   return match&&stateMatch&&paymentMatch;
+  });
+  $('records').innerHTML=filtered.length?filtered.map(r=>{
+   const d=r.data,late=d.seguimiento&&d.seguimiento<A.today()&&!['aceptado','rechazado'].includes(d.estado);
+   return '<article class="card record"><div><span class="badge '+esc(d.estado)+'">'+esc(A.states[d.estado]||d.estado)+'</span>'+
+    '<h3>'+esc(d.cliente)+'</h3><div class="muted">'+esc(r.ref)+' · '+esc(d.telefono)+'</div>'+
+    (d.fechaEnvio?'<div class="muted">Enviado: '+esc(A.date(d.fechaEnvio))+'</div>':'')+
+    (d.seguimiento?'<div class="'+(late?'late':'muted')+'">Seguimiento: '+esc(A.date(d.seguimiento))+'</div>':'')+
+    '<strong>'+esc(A.money(A.totals(d).total))+'</strong>'+
+    ((d.pagos||[]).length||d.estado==='aceptado'?'<div class="muted">Pendiente de pago: '+esc(A.money(A.payments(d).balance))+'</div>':'')+'</div><button class="secondary" data-open="'+esc(r.id)+'">Abrir</button></article>';
+  }).join(''):'<p class="muted">No hay presupuestos que coincidan.</p>';
+ }
+ function newClient(){
+  if(current&&fingerprint()!==savedFingerprint&&current.data.cliente&&
+   !confirm('¿Crear un nuevo parte? Los cambios sin guardar del parte actual se perderán.'))return;
+  fresh();switchTab('editor');
+ }
+ async function openRecord(id){
+  const r=records.find(x=>x.id===id);if(!r)return;
+  if(current&&fingerprint()!==savedFingerprint&&current.data.cliente&&
+   !confirm('¿Abrir este presupuesto y descartar los cambios sin guardar?'))return;
+  current=clone(r);savedFingerprint=fingerprint();persist();renderEditor();switchTab('editor');
+ }
+ async function saveReport(){
+  const err=A.validate(current.data,false);if(err)throw Error(err);
+  const fp=fingerprint();
+  if(current.revision&&fp===savedFingerprint)return clone(current);
+  const snap=clone(current),d=snap.data;
+  if(cloud){
+   const {data,error}=await db.rpc('alu_guardar_parte',{p_id:snap.id,p_ref:snap.ref,p_revision:snap.revision,
+    p_data:d,p_estado:d.estado,p_seguimiento:d.seguimiento||null});
+   if(error)throw Error(error.code==='40001'?'Otro compañero ha modificado este parte. Abre la versión actual antes de guardar.':message(error));
+   current=normalizeRow(data);
+  }else{
+   snap.revision++;snap.updated=new Date().toISOString();current=snap;
+   records=read('alumedidas-demo-records',[]).filter(r=>r.id!==snap.id);records.unshift(clone(snap));store('alumedidas-demo-records',records);
+  }
+  savedFingerprint=fingerprint();persist();renderEditor();return clone(current);
+ }
+ async function run(fn){
+  if(busy)return;busy=true;
+  try{await fn()}catch(e){toast(message(e))}finally{busy=false}
+ }
+ function pdf(kind){
+  const err=A.validate(current.data,kind==='quote');if(err)throw Error(err);
+  return window.ALU_PDF.make(current,kind);
+ }
+ function filename(kind){return (kind==='quote'?'Presupuesto-':'Medicion-')+current.ref+'.pdf'}
+ function download(kind){pdf(kind).save(filename(kind))}
+ function openEmail(kind='quote'){
+  emailKind=kind;
+  const err=A.validate(current.data,kind==='quote');if(err)throw Error(err);
+  $('email-title').textContent=kind==='quote'?'Enviar presupuesto al cliente':'Enviar parte a oficina';
+  $('email-label').textContent=kind==='quote'?'Correo del cliente *':'Correo de la oficina *';
+  $('email-to').value=(kind==='quote'?current.data.email:company.email)||'';
+  $('send-direct').hidden=!(cloud&&cfg.emailFunction===true);
+  $('email-copy').parentElement.hidden=!(cloud&&cfg.emailFunction===true);
+  $('open-mail').hidden=cloud&&cfg.emailFunction===true;
+  $('mark-sent').hidden=cloud&&cfg.emailFunction===true;
+  $('download-pdf').hidden=cloud&&cfg.emailFunction===true;
+  $('email-info').textContent=cloud&&cfg.emailFunction===true?
+   (kind==='quote'?'El envío registrado dejará el presupuesto pendiente de respuesta.':'El parte quedará guardado para su valoración en oficina.'):
+   'El correo automático no está configurado. Guarda y descarga el PDF, adjúntalo en tu correo y confirma el envío manualmente.';
+  $('email-dialog').showModal();
+ }
+ async function prepareEmail(){
+  const email=$('email-to').value.trim().toLowerCase();
+  if(!validEmail(email))throw Error('Indica un correo de cliente válido.');
+  if(emailKind==='quote')current.data.email=email;
+  else if(cloud&&cfg.emailFunction===true&&email!==(company.email||'').trim().toLowerCase())
+   throw Error('Para el envío automático usa el correo de oficina configurado en Empresa.');
+  persist();
+  const err=A.validate(current.data,emailKind==='quote');if(err)throw Error(err);
+  return await saveReport();
+ }
+ async function directEmail(){
+  const r=await prepareEmail(),requestKey='alu-mail-'+emailKind+'-'+r.id+'-'+r.revision+'-'+$('email-to').value.trim().toLowerCase();
+  let request=read(requestKey,null)||A.id();store(requestKey,request);
+  $('email-info').textContent='Enviando el presupuesto…';
+  const base64=window.ALU_PDF.make(r,emailKind==='quote'?'quote':'measure').output('datauristring').split(',')[1];
+  const {data,error}=await db.functions.invoke('alu-enviar-pdf',{body:{id:r.id,revision:r.revision,
+   destino:$('email-to').value.trim().toLowerCase(),tipo:emailKind==='quote'?'presupuesto':'medicion',copia:$('email-copy').checked,peticion:request,pdf:base64}});
+  if(error||!data?.enviado){
+   let msg=data?.error||'No se pudo confirmar el envío. Reintenta la misma petición para evitar duplicados.';
+   if(error?.context?.json){try{const e=await error.context.json();if(e.error)msg=e.error}catch{}}
+   $('email-info').textContent=msg;throw Error(msg);
+  }
+  if(!data.guardado){
+   $('email-info').textContent='El proveedor aceptó el envío, pero no se pudo actualizar el estado. Comprueba el parte antes de reenviar.';
+   toast('Enviado; revisa el estado del presupuesto.');return;
+  }
+  localStorage.removeItem(requestKey);
+  const {data:row,error:readError}=await db.from('alu_partes').select('*').eq('id',r.id).single();
+  if(!readError&&row){current=normalizeRow(row);savedFingerprint=fingerprint();persist();renderEditor()}
+  $('email-dialog').close();toast(emailKind==='quote'?'Envío aceptado y registrado. Pendiente de respuesta.':'Parte enviado y registrado.');
+ }
+ function renderCompany(){
+  document.querySelectorAll('[data-company]').forEach(e=>{e.value=company[e.dataset.company]||'';e.disabled=cloud&&role!=='admin'});
+  $('default-unit').value=company.unit||'cm';$('default-unit').disabled=cloud&&role!=='admin';
+  $('save-company').hidden=cloud&&role!=='admin';
+  $('company-help').textContent=cloud?'Los cambios se aplican a los nuevos partes.':'Modo local. Los cambios se guardan en este dispositivo.';
+ }
+ async function saveCompany(){
+  if(cloud&&role!=='admin')throw Error('Administrador requerido.');
+  const next={...company};
+  document.querySelectorAll('[data-company]').forEach(e=>next[e.dataset.company]=e.value.trim());
+  next.unit=$('default-unit').value;if(!next.nombre)throw Error('Indica el nombre de la empresa.');
+  if(next.email&&!validEmail(next.email))throw Error('Correo de empresa inválido.');
+  if(cloud){const {error}=await db.rpc('alu_empresa_set',{p_datos:next});if(error)throw error}
+  else store('alumedidas-demo-company',next);
+  company=next;toast('Datos de empresa guardados.');
+ }
+ async function loadTeam(){
+  if(role!=='admin'||!db)return;
+  const {data,error}=await db.rpc('alu_equipo_lista');
+  if(error){toast(message(error));return}
+  $('team-list').innerHTML=(data||[]).map(m=>'<div class="team-row"><strong>'+esc(m.correo)+'</strong> · '+esc(m.estado)+
+   '<div class="actions">'+(m.estado!=='aprobado'?'<button data-member="'+esc(m.id)+'" data-state="aprobado">Autorizar</button>':'')+
+   (m.estado!=='denegado'?'<button class="secondary" data-member="'+esc(m.id)+'" data-state="denegado">Denegar / retirar</button>':'')+
+   '</div></div>').join('')||'<p class="muted">No hay solicitudes todavía.</p>';
+ }
+ async function enter(u){
+  const gen=++authGeneration;user=u;role='';current=null;$('shell').hidden=true;$('auth').hidden=false;
+  $('auth-form').hidden=!!u;$('auth-logout').hidden=!u;
+  if(!u){$('auth-message').textContent='Inicia sesión o crea una cuenta.';return}
+  $('auth-message').textContent='Comprobando acceso…';
+  const {data,error}=await db.rpc('alu_mi_acceso');
+  if(gen!==authGeneration)return;
+  if(error){$('auth-message').textContent=message(error);return}
+  if(data.estado!=='aprobado'){
+   $('auth-message').textContent=data.estado==='sin_confirmar'?'Confirma tu correo para continuar.':
+    data.estado==='denegado'?'Acceso denegado. Contacta con el administrador.':'Registro pendiente de autorización por la empresa.';return;
+  }
+  role=data.rol;
+  await loadCatalog();
+  const {data:c,error:ce}=await db.rpc('alu_empresa_get');
+  if(gen!==authGeneration)return;
+  if(ce){$('auth-message').textContent=message(ce);return}
+  company={...company,...(c||{})};
+  const draft=read(key(),null);
+  if(draft?.data&&draft?.id){current=draft;savedFingerprint='';renderEditor()}
+  else fresh();
+  $('auth').hidden=true;$('shell').hidden=false;$('team-tab').hidden=role!=='admin';
+  $('identity').textContent=user.email+' · '+(role==='admin'?'Administrador':'Medidor');
+  $('mode').textContent='Empresa conectada · Los partes se comparten con el equipo autorizado.';
+  switchTab('editor');await refreshList();
+ }
+ async function init(){
+  $('estado').innerHTML=Object.entries(A.states).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join('');
+  $('filter').innerHTML+Object.entries(A.states).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join('');
+  if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  if(!cloud){
+   catalog=read('alumedidas-demo-catalog',[]);
+   company={...company,...read('alumedidas-demo-company',{})};role='local';$('shell').hidden=false;$('auth').hidden=true;
+   $('mode').textContent='Modo de prueba local · Sin sincronización ni envío automático. Configura Supabase para el equipo.';
+   $('identity').textContent='Dispositivo local';$('team-tab').hidden=true;
+   const d=read(key(),null);if(d?.data){current=d;savedFingerprint='';renderEditor()}else fresh();
+   switchTab('editor');return;
+  }
+  try{
+   db=window.supabase.createClient(cfg.supabaseUrl,cfg.supabasePublishableKey);
+   db.auth.onAuthStateChange((_event,s)=>{setTimeout(()=>{if((s?.user?.id||null)!==(user?.id||null))enter(s?.user||null).catch(e=>toast(message(e)))},0)});
+   const {data,error}=await db.auth.getSession();if(error)throw error;await enter(data.session?.user||null);
+  }catch(e){$('auth').hidden=false;$('auth-message').textContent='No se pudo conectar: '+message(e)}
+ }
+ document.querySelectorAll('#nav button').forEach(b=>b.onclick=()=>switchTab(b.dataset.tab));
+ $('new').onclick=$('list-new').onclick=newClient;
+ $('add-item').onclick=()=>{if(current.data.items.length>=100){toast('Máximo 100 elementos.');return}current.data.items.push(A.item());persist();renderItems()};
+ $('catalog-form').onsubmit=e=>{e.preventDefault();run(addCatalog)};
+ $('catalog-list').onclick=e=>{
+  const b=e.target.closest('[data-catalog-id]');if(!b)return;
+  run(()=>toggleCatalog(b.dataset.catalogId,b.dataset.active==='true'));
+ };
+ $('items').addEventListener('change',e=>{
+  if(e.target.dataset.elementType!==undefined)setElementType(Number(e.target.dataset.elementType),e.target.value);
+ });
+ $('items').addEventListener('click',e=>{
+  const b=e.target.closest('[data-remove]');if(!b)return;
+  if(current.data.items.length===1){toast('Debe quedar al menos un elemento.');return}
+  current.data.items.splice(Number(b.dataset.remove),1);persist();renderItems();
+ });
+ function itemChange(e){
+  const el=e.target;if(el.dataset.i===undefined||!el.dataset.k)return;
+  const i=current.data.items[Number(el.dataset.i)],target=el.dataset.p===undefined?i:i.paneles[Number(el.dataset.p)];
+  if(!target)return;
+  const k=el.dataset.k,dimension=['ancho','alto','ladoB','ladoC'].includes(k);
+  if(dimension)target[k]=Math.round(A.number(el.value)*A.units[current.data.unit]);
+  else if(['hojas','fijas','moviles','cantidad','precio','extras','mosCantidad','mosPrecio','vidrioPrecio','vidrioArea'].includes(k))target[k]=el.value===''&&k==='precio'?null:A.number(el.value);
+  else target[k]=el.value;
+  if(e.type==='change'&&el.tagName==='SELECT'&&el.dataset.p===undefined){
+   if(k==='tipo'){i.apertura=(A.openings[i.tipo]||A.openings.otro)[0];if(i.tipo==='mampara'&&i.layout==='Walk-in'){i.fijas=1;i.moviles=0}}
+   if(k==='layout'&&i.layout==='Walk-in'){i.fijas=1;i.moviles=0}
+   if(k==='mosTipo'){
+    if(i.mosTipo==='Sin mosquitera'){i.mosCantidad=0;i.mosPrecio=0}
+    else if(!i.mosCantidad)i.mosCantidad=1;
+   }
+   renderItems();
+  }else if(e.type==='change'&&['hojas','fijas','moviles'].includes(k))renderItems();
+  persist();updateTotals();
+ }
+ $('items').addEventListener('input',itemChange);$('items').addEventListener('change',itemChange);
+ document.querySelectorAll('[data-field]').forEach(el=>el.addEventListener('input',()=>{
+  const k=el.dataset.field;current.data[k]=['iva','descuento'].includes(k)?A.number(el.value):el.value;
+  if(k==='estado'&&['aceptado','rechazado','pendiente_respuesta','enviado','sin_respuesta'].includes(el.value)&&!current.data.fechaEnvio){
+   toast('Indica la fecha de envío para el seguimiento.');
+  }
+  persist();updateTotals();
+ }));
+ $('unit').onchange=()=>{current.data.unit=$('unit').value;persist();renderItems()};
+ $('search').oninput=renderList;$('filter').onchange=renderList;$('payment-filter').onchange=renderList;
+ $('records').onclick=e=>{const b=e.target.closest('[data-open]');if(b)openRecord(b.dataset.open)};
+ $('ready').onclick=()=>run(async()=>{
+  const err=A.validate(current.data,true);if(err)throw Error(err);
+  if(['pendiente_valorar','borrador','pendiente_envio'].includes(current.data.estado)){
+   current.data.estado='pendiente_envio';persist();await saveReport();toast('Presupuesto listo y pendiente de enviar.');
+  }else throw Error('Este presupuesto ya tiene un estado de seguimiento.');
+ });
+ $('add-payment').onclick=()=>{
+  const err=A.validate(current.data,true);if(err){toast(err);return}
+  const balance=A.payments(current.data).balance;if(balance<=0){toast('No queda importe pendiente.');return}
+  $('payment-date').value=A.today();$('payment-amount').value='';$('payment-note').value='';
+  $('payment-dialog').showModal();
+ };
+ $('payment-close').onclick=()=>$('payment-dialog').close();
+ $('payment-save').onclick=()=>run(async()=>{
+  const amount=A.number($('payment-amount').value),date=$('payment-date').value;
+  if(amount<=0||!date||amount>A.payments(current.data).balance)throw Error('Indica una fecha y un importe que no supere el saldo pendiente.');
+  const before=clone(current);current.data.pagos=current.data.pagos||[];
+  current.data.pagos.push({tipo:$('payment-type').value,fecha:date,importe:A.round(amount),metodo:$('payment-method').value,nota:$('payment-note').value.trim()});
+  try{persist();await saveReport()}catch(e){current=before;persist();renderEditor();throw e}
+  $('payment-dialog').close();toast('Cobro guardado.');
+ });
+ $('payment-list').onclick=e=>{
+  const b=e.target.closest('[data-payment-remove]');if(!b)return;
+  run(async()=>{
+   if(!confirm('¿Quitar este cobro del presupuesto?'))return;
+   const before=clone(current);current.data.pagos.splice(Number(b.dataset.paymentRemove),1);
+   try{persist();await saveReport()}catch(e){current=before;persist();renderEditor();throw e}
+   toast('Cobro eliminado.');
+  });
+ };
+ $('save').onclick=()=>run(async()=>{await saveReport();toast('Parte guardado.')});
+ $('pdf-measure').onclick=()=>run(async()=>download('measure'));
+ $('pdf-quote').onclick=()=>run(async()=>download('quote'));
+ $('email-pdf').onclick=()=>run(async()=>openEmail('quote'));
+ $('email-measure').onclick=()=>run(async()=>openEmail('measure'));
+ $('close-email').onclick=()=>$('email-dialog').close();
+ $('send-direct').onclick=()=>run(directEmail);
+ $('download-pdf').onclick=()=>run(async()=>{await prepareEmail();download(emailKind);toast('PDF descargado. Adjunta el archivo al correo.')});
+ $('open-mail').onclick=()=>run(async()=>{
+  const r=await prepareEmail();const subject=(emailKind==='quote'?'Presupuesto ':'Parte de medición ')+r.ref;
+  location.href='mailto:'+encodeURIComponent($('email-to').value.trim())+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent('Hola, adjuntamos el documento '+r.ref+'. Un saludo.');
+  $('email-info').textContent='Adjunta el PDF descargado en tu aplicación de correo. Al enviarlo, vuelve y confirma el envío manual.';
+ });
+ $('mark-sent').onclick=()=>run(async()=>{
+  if(!confirm('¿Confirmas que ya has enviado el presupuesto al cliente?'))return;
+  await prepareEmail();
+  if(emailKind==='quote'){
+   current.data.fechaEnvio=A.today();current.data.emailEnviado=current.data.email;current.data.estado='pendiente_respuesta';
+  }else current.data.fechaMedicionEnviada=A.today();
+  persist();await saveReport();$('email-dialog').close();
+  toast('Envío manual registrado. Pendiente de respuesta.');
+ });
+ $('save-company').onclick=()=>run(saveCompany);
+ $('refresh-team').onclick=loadTeam;
+ $('team-list').onclick=e=>{const b=e.target.closest('[data-member]');if(!b)return;run(async()=>{
+  const {error}=await db.rpc('alu_equipo_estado',{p_id:b.dataset.member,p_estado:b.dataset.state});if(error)throw error;
+  await loadTeam();toast('Acceso actualizado.');
+ })};
+ $('auth-form').onsubmit=async e=>{e.preventDefault();await auth(false)};
+ $('register').onclick=()=>{if($('auth-form').reportValidity())auth(true)};
+ async function auth(register){
+  if(!db)return;
+  const email=$('auth-email').value.trim(),password=$('auth-password').value;
+  const res=register?await db.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}}):
+   await db.auth.signInWithPassword({email,password});
+  if(res.error){$('auth-message').textContent=res.error.message;return}
+  if(register&&!res.data.session){$('auth-message').textContent='Confirma tu correo y después inicia sesión.';return}
+  if(res.data.user)await enter(res.data.user);
+ }
+ $('logout').onclick=$('auth-logout').onclick=async()=>{
+  if(db){const {error}=await db.auth.signOut();if(error){toast(message(error));return}await enter(null)}
+ };
+ setInterval(async()=>{
+  if(!db||!user)return;
+  if(!role){const {data}=await db.rpc('alu_mi_acceso');if(data?.estado==='aprobado')await enter(user)}
+ },30000);
+ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e});
+ $('install').onclick=async()=>{
+  if(installEvent){const e=installEvent;installEvent=null;await e.prompt();return}
+  $('install-help').hidden=false;$('install-help').textContent=/iPhone|iPad|iPod/.test(navigator.userAgent)?
+   'En Safari pulsa Compartir → Añadir a pantalla de inicio.':'En el menú del navegador elige Instalar aplicación o Añadir a pantalla de inicio.';
+ };
+ if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)$('install').hidden=true;
+ init();
+})();

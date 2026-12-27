@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#12344a">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="styles.css">
+<title>AluMedidas</title>
+</head>
+<body>
+<header class="top">
+ <div class="brand"><img src="icon-192.png" alt="" width="42" height="42"><div><strong>AluMedidas</strong><small>Partes y presupuestos</small></div></div>
+ <button id="install" class="ghost" type="button">Instalar app</button>
+</header>
+<div id="install-help" class="notice" hidden></div>
+<section id="auth" class="auth card" hidden>
+ <h1>Acceso de la empresa</h1>
+ <p id="auth-message" role="status">Conectando…</p>
+ <form id="auth-form">
+  <label>Correo<input id="auth-email" type="email" autocomplete="email" required></label>
+  <label>Contraseña<input id="auth-password" type="password" autocomplete="current-password" minlength="8" required></label>
+  <div class="actions"><button type="submit">Entrar</button><button id="register" class="secondary" type="button">Crear cuenta</button></div>
+ </form>
+ <button id="auth-logout" class="secondary" hidden type="button">Cerrar sesión</button>
+</section>
+<div id="shell" hidden>
+ <nav id="nav" aria-label="Secciones">
+  <button data-tab="editor" class="selected">Nuevo parte</button>
+  <button data-tab="list">Presupuestos</button>
+  <button data-tab="catalog">Tipos de elementos</button>
+  <button data-tab="company">Empresa</button>
+  <button data-tab="team" id="team-tab" hidden>Equipo</button>
+ </nav>
+ <div id="mode" class="notice"></div>
+ <main>
+  <section id="editor" class="page">
+   <div class="page-title"><div><p class="eyebrow">MEDICIÓN EN OBRA</p><h1 id="editor-title">Nuevo parte</h1><p id="reference" class="muted"></p></div><button id="new" class="secondary" type="button">Nuevo cliente</button></div>
+   <div class="card">
+    <h2>1. Datos del cliente</h2>
+    <div class="grid">
+     <label>Cliente *<input data-field="cliente" autocomplete="name" placeholder="Nombre o empresa" maxlength="160"></label>
+     <label>Teléfono *<input data-field="telefono" type="tel" autocomplete="tel" placeholder="Número de contacto" maxlength="40"></label>
+     <label class="wide">Dirección de la obra *<input data-field="direccion" autocomplete="street-address" placeholder="Calle, número, localidad y código postal" maxlength="300"></label>
+     <label>Correo del cliente<input data-field="email" type="email" placeholder="Opcional" maxlength="200"></label>
+     <label>Fecha de medición<input data-field="fecha" type="date"></label>
+     <label>Medidor<input data-field="medidor" maxlength="120"></label>
+     <label>Unidad de las medidas<select id="unit"><option value="cm">Centímetros (cm)</option><option value="m">Metros (m)</option><option value="mm">Milímetros (mm)</option></select></label>
+    </div>
+   </div>
+   <div class="section-title"><h2>2. Elementos</h2><button id="add-item" type="button">+ Añadir elemento</button></div>
+   <div id="items"></div>
+   <div class="card">
+    <h2>3. Presupuesto y seguimiento</h2>
+    <div class="grid">
+     <label>Estado<select data-field="estado" id="estado"></select></label>
+     <label>Próximo contacto<input data-field="seguimiento" type="date"></label>
+     <label>Fecha de envío<input data-field="fechaEnvio" type="date"></label>
+     <label>Descuento global (%)<input data-field="descuento" type="number" min="0" max="100" step="0.01"></label>
+     <label>IVA (%)<input data-field="iva" type="number" min="0" max="100" step="0.01"></label>
+     <label class="wide">Condiciones del presupuesto<textarea data-field="condiciones" rows="2" maxlength="3000" placeholder="Plazo, instalación, validez del precio…"></textarea></label>
+     <label class="wide">Observaciones<textarea data-field="notas" rows="3" maxlength="4000" placeholder="Accesos, acabados, instalación, acuerdos…"></textarea></label>
+    </div>
+    <div id="totals" class="totals"></div>
+   </div>
+   <div class="card" id="payments-card">
+    <h2>4. Cobros y señal</h2>
+    <p class="muted">Registra la señal o los pagos parciales cuando conozcas el precio final.</p>
+    <div id="payment-totals" class="totals"></div>
+    <div id="payment-list"></div>
+    <button id="add-payment" class="secondary" type="button">+ Registrar cobro</button>
+   </div>
+   <div class="actions bottom-actions">
+    <button id="save" type="button">Guardar parte</button>
+    <button id="pdf-measure" class="secondary" type="button">PDF de medición</button>
+    <button id="pdf-quote" class="secondary" type="button">PDF de presupuesto</button>
+    <button id="email-measure" class="secondary" type="button">Enviar parte a oficina</button>
+    <button id="ready" class="secondary" type="button">Marcar listo para enviar</button>
+    <button id="email-pdf" type="button">Finalizar y enviar presupuesto</button>
+   </div>
+  </section>
+  <section id="list" class="page" hidden>
+   <div class="page-title"><div><p class="eyebrow">SEGUIMIENTO COMERCIAL</p><h1>Presupuestos</h1></div><button id="list-new">+ Nuevo parte</button></div>
+   <div class="stats" id="stats"></div>
+   <div class="card grid"><label>Buscar<input id="search" placeholder="Cliente, teléfono o referencia"></label>
+    <label>Estado<select id="filter"><option value="">Todos los estados</option></select></label>
+    <label>Cobros<select id="payment-filter"><option value="">Todos</option><option value="partial">Con pago parcial</option><option value="due">Aceptados con saldo pendiente</option><option value="paid">Pagados</option></select></label></div>
+   <div id="records"></div>
+  </section>
+  <section id="catalog" class="page" hidden>
+   <div class="page-title"><div><p class="eyebrow">CATÁLOGO DE MEDICIÓN</p><h1>Tipos de elementos</h1></div></div>
+   <div class="card">
+    <h2>Añadir tipo personalizado</h2>
+    <p class="muted">Crea un nombre para tu elemento y elige qué ficha de medidas utilizará.</p>
+    <form id="catalog-form" class="grid">
+     <label>Nombre del tipo<input id="catalog-name" maxlength="60" required placeholder="Ej. Puerta de garaje"></label>
+     <label>Ficha de medidas<select id="catalog-base"></select></label>
+     <div class="wide"><button type="submit">Guardar tipo</button></div>
+    </form>
+   </div>
+   <div class="card"><h2>Tipos disponibles</h2><div id="catalog-list"></div></div>
+  </section>
+  <section id="company" class="page" hidden>
+   <h1>Datos de empresa</h1>
+   <div class="card"><div class="grid">
+    <label>Nombre comercial<input data-company="nombre" maxlength="160"></label>
+    <label>NIF / CIF<input data-company="nif" maxlength="40"></label>
+    <label class="wide">Dirección<input data-company="direccion" maxlength="300"></label>
+    <label>Teléfono<input data-company="telefono" type="tel" maxlength="40"></label>
+    <label>Correo<input data-company="email" type="email" maxlength="200"></label>
+    <label>Unidad habitual<select id="default-unit"><option value="cm">Centímetros</option><option value="m">Metros</option><option value="mm">Milímetros</option></select></label>
+   </div><button id="save-company">Guardar empresa</button><p class="muted" id="company-help"></p></div>
+  </section>
+  <section id="team" class="page" hidden><h1>Equipo</h1><div class="card"><p>Los nuevos medidores deben confirmar su correo y entrar una vez para aparecer aquí.</p><button id="refresh-team" class="secondary">Actualizar</button><div id="team-list"></div></div></section>
+ </main>
+ <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v2.0</span></footer>
+</div>
+<dialog id="email-dialog">
+ <h2 id="email-title">Enviar presupuesto al cliente</h2>
+ <p>Indica el correo de destino. El documento se guardará antes del envío.</p>
+ <label><span id="email-label">Correo del cliente *</span><input id="email-to" type="email" placeholder="cliente@ejemplo.es"></label>
+ <label class="check"><input id="email-copy" type="checkbox" checked> Enviarme una copia</label>
+ <p id="email-info" class="muted" role="status"></p>
+ <div class="actions">
+  <button id="send-direct" hidden>Guardar y enviar al cliente</button>
+  <button id="download-pdf" class="secondary">Guardar y descargar PDF</button>
+  <button id="open-mail" class="secondary">Abrir correo</button>
+  <button id="mark-sent" class="secondary">Confirmar envío manual</button>
+  <button id="close-email" class="secondary">Cerrar</button>
+ </div>
+</dialog>
+<dialog id="payment-dialog">
+ <h2>Registrar cobro</h2>
+ <div class="grid">
+  <label>Tipo<select id="payment-type"><option>Señal</option><option>Pago parcial</option><option>Pago final</option></select></label>
+  <label>Fecha<input id="payment-date" type="date"></label>
+  <label>Importe (€)<input id="payment-amount" type="number" min="0.01" step="0.01" inputmode="decimal"></label>
+  <label>Forma de pago<select id="payment-method"><option>Transferencia</option><option>Efectivo</option><option>Tarjeta</option><option>Bizum</option><option>Otro</option></select></label>
+  <label class="wide">Referencia / nota<input id="payment-note" maxlength="160"></label>
+ </div>
+ <div class="actions"><button id="payment-save" type="button">Guardar cobro</button><button id="payment-close" class="secondary" type="button">Cancelar</button></div>
+</dialog>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<script src="config.js"></script><script src="supabase.js"></script><script src="jspdf.umd.min.js"></script>
+<script src="core.js"></script><script src="pdf.js"></script><script src="app.js"></script>
+</body>
+</html>
