@@ -559,7 +559,7 @@
   const res=register?await db.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,data:{alumedidas_registro:true}}}):
    await db.auth.signInWithPassword({email,password});
   if(res.error){$('auth-message').textContent=res.error.message;return}
-  if(register&&!res.data.session){$('auth-message').textContent='Confirma tu correo y después inicia sesión.';return}
+  if(register&&!res.data.session){$('auth-message').textContent='Solicitud creada. Si Supabase pide confirmar el correo, comprueba la bandeja de entrada antes de entrar. Si no, espera la autorización del administrador.';return}
   if(res.data.user)await enter(res.data.user);
  }
  $('logout').onclick=$('auth-logout').onclick=async()=>{
