@@ -44,7 +44,7 @@
   });
   let subtotal=round(lines.reduce((a,b)=>a+b.total,0)),discount=round(subtotal*number(d.descuento)/100);
   let base=round(subtotal-discount),tax=round(base*number(d.iva)/100);
-  return {lines,subtotal,discount,base,tax,total:round(base+tax)};
+  return {lines,subtotal,discount,base,tax,total:d.pdfExterno?number(d.importeExterno):round(base+tax)};
  }
  function payments(d,total=totals(d).total){
   const paid=round((d.pagos||[]).reduce((sum,p)=>sum+number(p.importe),0));
@@ -67,7 +67,7 @@
    if([i.precio,i.extras,i.vidrioPrecio,i.vidrioArea,i.mosPrecio,i.mosCantidad].some(v=>number(v)<0))return prefix+'revisa los precios y extras.';
    if(!Number.isInteger(number(i.mosCantidad))||number(i.mosCantidad)>8)return prefix+'revisa la cantidad de mosquiteras.';
    if((i.paneles||[]).some(p=>(number(p.ancho)>0)!==(number(p.alto)>0)))return prefix+'completa ancho y alto de cada hoja indicada.';
-   if(quote&&number(i.precio)<=0)return prefix+'introduce un precio para generar el presupuesto.';
+   if(quote&&!d.pdfExterno&&number(i.precio)<=0)return prefix+'introduce un precio para generar el presupuesto.';
   }
   if(['enviado','pendiente_respuesta','aceptado','rechazado','sin_respuesta'].includes(d.estado)&&!d.fechaEnvio)return 'Indica la fecha de envío para ese estado.';
   if((d.pagos||[]).some(p=>number(p.importe)<=0||!p.fecha))return 'Revisa los cobros registrados.';

@@ -74,3 +74,8 @@ dialog::backdrop{background:#101518aa}
 #email-dialog textarea[readonly],#email-dialog input[readonly]{opacity:.75}
 
 .record-actions{display:flex;gap:8px;flex-wrap:wrap}
+
+#external-card label{margin:12px 0}#editor[data-external="true"] .office-prices{display:none}
+
+#preview-dialog{width:min(900px,96vw)}#preview-frame{width:100%;height:65vh;border:1px solid var(--line);background:white}.preview-link{color:var(--teal-dark);padding:.7rem}
+#editor[data-external="true"] .item-card > .muted:not(.measure-summary){display:none}

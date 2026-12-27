@@ -171,9 +171,14 @@
   const d=current.data;
   $('editor-title').textContent=stage==='measure'?(current.revision?'Editar parte':'Nuevo parte'):stage==='office'?'Preparar presupuesto':'Seguimiento del presupuesto';
   const editor=$('editor');editor.dataset.stage=stage;
-  $('quote-card').hidden=stage!=='office';
+  $('quote-card').hidden=stage!=='office'||!!d.pdfExterno;
+  $('external-card').hidden=stage!=='office';
+  $('external-name').textContent=d.pdfExterno?'Adjunto actual · '+d.pdfExterno:'Todavía no hay un presupuesto PDF adjunto.';
+  $('remove-external').hidden=!d.pdfExterno;$('view-external').hidden=!d.pdfExterno;
+  $('editor').dataset.external=d.pdfExterno?'true':'false';
   $('follow-card').hidden=stage!=='follow';
   $('payments-card').hidden=stage!=='follow';
+  $('external-total-follow').hidden=!d.pdfExterno;
   $('save').hidden=stage==='follow';
   $('save').textContent=stage==='office'?'Guardar presupuesto':'Guardar parte';
   $('email-measure').hidden=stage!=='measure'||!current.revision;
@@ -182,8 +187,10 @@
   $('save-follow').hidden=stage!=='follow';
   $('back-list').hidden=stage==='measure'&&!current.revision;
   $('resume-quote').hidden=stage!=='measure'||!resumeStage;
-  $('email-measure').hidden=stage!=='measure'||!current.revision||!!resumeStage;
+  $('email-measure').hidden=!current.revision||stage==='follow'||!!resumeStage;
   $('new').hidden=stage!=='measure';
+  $('pdf-measure').hidden=!current.revision||stage==='follow';
+  $('pdf-quote').hidden=!current.revision||stage==='measure'||!(current.data.pdfExterno||current.data.items.every(i=>A.number(i.precio)>0));
   $('reference').textContent=current.ref;
   document.querySelectorAll('[data-field]').forEach(el=>{el.value=d[el.dataset.field]??''});
   $('unit').value=d.unit;$('estado').value=d.estado;
@@ -223,8 +230,10 @@
     '<h3>'+esc(d.cliente)+'</h3><div class="muted">'+esc(r.ref)+' · '+esc(d.telefono)+'</div>'+
     (d.fechaEnvio?'<div class="muted">Enviado: '+esc(A.date(d.fechaEnvio))+'</div>':'')+
     (d.seguimiento?'<div class="'+(late?'late':'muted')+'">Seguimiento: '+esc(A.date(d.seguimiento))+'</div>':'')+
-    '<strong>'+esc(A.money(A.totals(d).total))+'</strong>'+
-    ((d.pagos||[]).length||d.estado==='aceptado'?'<div class="muted">Pendiente de pago: '+esc(A.money(A.payments(d).balance))+'</div>':'')+'</div><div class="record-actions"><button class="secondary" data-open="'+esc(r.id)+'">Abrir</button><button class="danger" data-delete="'+esc(r.id)+'">Eliminar</button></div></article>';
+    '<strong>'+esc(d.pdfExterno&&!A.number(d.importeExterno)?'Importe sin indicar':A.money(A.totals(d).total))+'</strong>'+
+    ((d.pagos||[]).length||d.estado==='aceptado'?'<div class="muted">Pendiente de pago: '+esc(A.money(A.payments(d).balance))+'</div>':'')+'</div><div class="record-actions"><button class="secondary" data-open="'+esc(r.id)+'">Abrir</button><button class="secondary" data-pdf="measure" data-id="'+esc(r.id)+'">PDF parte</button>'+
+    ((d.pdfExterno||d.items.every(i=>A.number(i.precio)>0))?'<button class="secondary" data-pdf="quote" data-id="'+esc(r.id)+'">PDF presupuesto</button>':'')+
+    '<button class="danger" data-delete="'+esc(r.id)+'">Eliminar</button></div></article>';
   }).join(''):'<p class="muted">No hay presupuestos que coincidan.</p>';
  }
  function newClient(){
@@ -263,27 +272,52 @@
   return window.ALU_PDF.make(current,kind);
  }
  function filename(kind){return (kind==='quote'?'Presupuesto-':'Medicion-')+current.ref+'.pdf'}
- function download(kind){pdf(kind).save(filename(kind))}
+ function pdfType(kind){return kind==='quote'?'presupuesto':'medicion'}
+ function recordFilename(r,kind){return (kind==='quote'?'Presupuesto-':'Medicion-')+r.ref+'.pdf'}
+ async function storedPdf(r,kind){
+  const type=pdfType(kind),localKey='alu-pdf-'+r.id+'-'+r.revision+'-'+type;
+  if(cloud){
+   const {data,error}=await db.rpc('alu_pdf_leer',{p_id:r.id,p_revision:r.revision,p_tipo:type});
+   if(error)throw Error('No se pudo leer el PDF. Comprueba el SQL de la versión 8.');
+   if(data)return data;
+  }else{const saved=read(localKey,null);if(saved)return saved}
+  const err=A.validate(r.data,kind==='quote');if(err)throw Error(err);
+  const base64=window.ALU_PDF.make(r,kind).output('datauristring').split(',')[1];
+  if(cloud){
+   const {error}=await db.rpc('alu_pdf_guardar',{p_id:r.id,p_revision:r.revision,p_tipo:type,p_pdf:base64});
+   if(error)throw Error('El parte está guardado, pero no se pudo archivar el PDF. '+message(error));
+  }else store(localKey,base64);
+  return base64;
+ }
+ async function downloadRecord(r,kind){
+  const b64=await storedPdf(r,kind),bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+  const a=document.createElement('a');a.href=url;a.download=recordFilename(r,kind);
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ }
+ async function download(kind){
+  const r=await saveReport();await downloadRecord(r,kind);
+ }
  function openEmail(kind='quote'){
   emailKind=kind;
   const err=A.validate(current.data,kind==='quote');if(err)throw Error(err);
-  $('email-title').textContent=kind==='quote'?'Enviar presupuesto al cliente':'Enviar parte a oficina';
+  $('email-title').textContent=kind==='quote'?'Enviar presupuesto al cliente':'Enviar parte sin valorar a oficina';
   $('email-label').textContent=kind==='quote'?'Correo del cliente *':'Correo de la oficina *';
   $('email-to').value=(kind==='quote'?current.data.email:(company.email||current.data.correoOficina))||'';
   $('email-subject').value=(kind==='quote'?'Presupuesto ':'Parte de medición ')+current.ref;
   $('email-body').value=kind==='quote'?'Hola, adjuntamos su presupuesto. Quedamos a su disposición para cualquier consulta. Un saludo.':'Hola, adjunto el parte de medición de '+current.data.cliente+' para preparar el presupuesto. Un saludo.';
   $('send-direct').textContent=kind==='quote'?'Guardar y enviar al cliente':'Guardar y enviar a oficina';
-  $('email-copy').parentElement.hidden=!(cloud&&cfg.emailFunction===true);
+  $('email-copy').parentElement.hidden=!cloud;
   updateEmailMode();
   $('email-dialog').showModal();
  }
  function updateEmailMode(){
-  const auto=cloud&&cfg.emailFunction===true;
+  const auto=cloud;
   $('send-direct').hidden=!auto;
-  $('email-subject').readOnly=auto;$('email-body').readOnly=auto;
+  $('email-subject').readOnly=false;$('email-body').readOnly=false;
   $('manual-mail').open=!auto;
   $('email-info').textContent=auto?
-   'El servicio automático utiliza su mensaje predefinido. También puedes usar las opciones de correo manual.':
+   'El PDF guardado se adjuntará al correo desde el servidor. El envío requiere configurar Gmail en Supabase.':
    'Descarga el PDF, abre tu correo, adjúntalo y confirma el envío aquí cuando lo hayas enviado.';
  }
  $('email-to').addEventListener('input',updateEmailMode);
@@ -304,9 +338,9 @@
   const r=await prepareEmail(),requestKey='alu-mail-'+emailKind+'-'+r.id+'-'+r.revision+'-'+$('email-to').value.trim().toLowerCase();
   let request=read(requestKey,null)||A.id();store(requestKey,request);
   $('email-info').textContent='Enviando el presupuesto…';
-  const base64=window.ALU_PDF.make(r,emailKind==='quote'?'quote':'measure').output('datauristring').split(',')[1];
+  await storedPdf(r,emailKind);
   const {data,error}=await db.functions.invoke('alu-enviar-pdf',{body:{id:r.id,revision:r.revision,
-   destino:$('email-to').value.trim().toLowerCase(),tipo:emailKind==='quote'?'presupuesto':'medicion',copia:$('email-copy').checked,peticion:request,pdf:base64}});
+   destino:$('email-to').value.trim().toLowerCase(),tipo:emailKind==='quote'?'presupuesto':'medicion',copia:$('email-copy').checked,peticion:request,asunto:$('email-subject').value,mensaje:$('email-body').value}});
   if(error||!data?.enviado){
    let msg=data?.error||'No se pudo confirmar el envío. Reintenta la misma petición para evitar duplicados.';
    if(error?.context?.json){try{const e=await error.context.json();if(e.error)msg=e.error}catch{}}
@@ -434,7 +468,7 @@
  }
  $('items').addEventListener('input',itemChange);$('items').addEventListener('change',itemChange);
  document.querySelectorAll('[data-field]').forEach(el=>el.addEventListener('input',()=>{
-  const k=el.dataset.field;current.data[k]=['iva','descuento'].includes(k)?A.number(el.value):el.value;
+  const k=el.dataset.field;current.data[k]=['iva','descuento','importeExterno'].includes(k)?A.number(el.value):el.value;
   if(k==='estado'&&['aceptado','rechazado','pendiente_respuesta','enviado','sin_respuesta'].includes(el.value)&&!current.data.fechaEnvio){
    toast('Indica la fecha de envío para el seguimiento.');
   }
@@ -460,6 +494,7 @@
   toast('Parte eliminado.');
  }
  $('records').onclick=e=>{
+  const p=e.target.closest('[data-pdf]');if(p){const r=records.find(x=>x.id===p.dataset.id);if(r)run(()=>downloadRecord(r,p.dataset.pdf));return}
   const del=e.target.closest('[data-delete]');if(del){run(()=>deleteReport(del.dataset.delete));return}
   const b=e.target.closest('[data-open]');if(b)openRecord(b.dataset.open);
  };
@@ -471,6 +506,7 @@
  });
  $('add-payment').onclick=()=>{
   const err=A.validate(current.data,true);if(err){toast(err);return}
+  if(current.data.pdfExterno&&!A.number(current.data.importeExterno)){toast('Indica primero el importe total del PDF.');return}
   const balance=A.payments(current.data).balance;if(balance<=0){toast('No queda importe pendiente.');return}
   $('payment-date').value=A.today();$('payment-amount').value='';$('payment-note').value='';
   $('payment-dialog').showModal();
@@ -493,25 +529,67 @@
    toast('Cobro eliminado.');
   });
  };
+ function fileBase64(file){
+  return new Promise((resolve,reject)=>{
+   const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);
+   reader.onerror=()=>reject(Error('No se pudo leer el archivo.'));reader.readAsDataURL(file);
+  });
+ }
+ $('attach-external').onclick=()=>run(async()=>{
+  if(!cloud)throw Error('Conecta Supabase para guardar el PDF de oficina.');
+  const file=$('external-file').files[0];
+  if(!file||!file.name.toLowerCase().endsWith('.pdf')||file.size>6000000)throw Error('Selecciona un PDF de hasta 6 MB.');
+  if(current.data.pdfExterno&&!confirm('¿Sustituir el PDF de presupuesto adjunto?'))return;
+  const b64=await fileBase64(file);if(!b64.startsWith('JVBERi0'))throw Error('El archivo no parece un PDF válido.');
+  const r=await saveReport();
+  const {data,error}=await db.rpc('alu_presupuesto_adjuntar',{p_id:r.id,p_revision:r.revision,p_nombre:file.name,p_pdf:b64});
+  if(error)throw Error(message(error));
+  current=normalizeRow(data);savedFingerprint=fingerprint();persist();$('external-file').value='';renderEditor();
+  toast('Presupuesto adjuntado al parte. Ya puedes enviarlo al cliente.');
+ });
+ let previewUrl='';
+ $('view-external').onclick=()=>run(async()=>{
+  if(!current.data.pdfExterno)return;
+  const r=await saveReport(),b64=await storedPdf(r,'quote');
+  const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  if(previewUrl)URL.revokeObjectURL(previewUrl);
+  previewUrl=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+  $('preview-frame').src=previewUrl;$('preview-download').href=previewUrl;
+  $('preview-download').download=r.data.pdfExterno||recordFilename(r,'quote');
+  $('preview-dialog').showModal();
+ });
+ $('preview-close').onclick=()=>$('preview-dialog').close();
+ $('preview-dialog').addEventListener('close',()=>{
+  $('preview-frame').removeAttribute('src');$('preview-download').removeAttribute('href');
+  if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl=''}
+ });
+ $('remove-external').onclick=()=>run(async()=>{
+  if(!cloud||!current.data.pdfExterno)return;
+  if(!confirm('¿Quitar el presupuesto PDF de este parte?'))return;
+  const r=await saveReport();
+  const {data,error}=await db.rpc('alu_presupuesto_quitar',{p_id:r.id,p_revision:r.revision});
+  if(error)throw Error(message(error));
+  current=normalizeRow(data);savedFingerprint=fingerprint();persist();renderEditor();toast('PDF retirado.');
+ });
  $('save').onclick=()=>run(async()=>{
   if(stage==='office'){
    const err=A.validate(current.data,true);if(err)throw Error(err);
    if(['pendiente_valorar','borrador'].includes(current.data.estado))current.data.estado='pendiente_envio';
   }
-  await saveReport();renderEditor();
+  const r=await saveReport();await storedPdf(r,stage==='office'?'quote':'measure');renderEditor();
   toast(stage==='office'?'Presupuesto guardado.':'Parte guardado. Ya puedes enviarlo a oficina.');
  });
  $('edit-measures').onclick=()=>{resumeStage=stage;stage='measure';renderEditor()};
  $('resume-quote').onclick=()=>run(async()=>{await saveReport();stage=resumeStage||'office';resumeStage='';renderEditor()});
  $('back-list').onclick=()=>switchTab('list');
  $('save-follow').onclick=()=>run(async()=>{await saveReport();toast('Seguimiento guardado.');switchTab('list')});
- $('pdf-measure').onclick=()=>run(async()=>download('measure'));
- $('pdf-quote').onclick=()=>run(async()=>download('quote'));
+ $('pdf-measure').onclick=()=>run(()=>download('measure'));
+ $('pdf-quote').onclick=()=>run(()=>download('quote'));
  $('email-pdf').onclick=()=>run(async()=>openEmail('quote'));
  $('email-measure').onclick=()=>run(async()=>openEmail('measure'));
  $('close-email').onclick=()=>$('email-dialog').close();
  $('send-direct').onclick=()=>run(directEmail);
- $('download-pdf').onclick=()=>run(async()=>{await prepareEmail();download(emailKind);toast('PDF descargado. Adjunta el archivo al correo.')});
+ $('download-pdf').onclick=()=>run(async()=>{const r=await prepareEmail();await downloadRecord(r,emailKind);toast('PDF descargado. Adjunta el archivo al correo.')});
  $('open-mail').onclick=()=>run(async()=>{
   const r=await prepareEmail();const subject=(emailKind==='quote'?'Presupuesto ':'Parte de medición ')+r.ref;
   location.href='mailto:'+encodeURIComponent($('email-to').value.trim())+'?subject='+encodeURIComponent($('email-subject').value||subject)+'&body='+encodeURIComponent($('email-body').value);

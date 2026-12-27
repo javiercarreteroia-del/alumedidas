@@ -52,6 +52,18 @@
    </div>
    <div class="section-title"><h2>Elementos y medidas</h2><button id="add-item" type="button">+ Añadir elemento</button></div>
    <div id="items"></div>
+   <div class="card" id="external-card" hidden>
+    <h2>Presupuesto de oficina</h2>
+    <p class="muted">Adjunta el PDF que ha preparado la oficina. Quedará unido a este parte.</p>
+    <p id="external-name" class="muted"></p>
+    <label>Seleccionar PDF<input id="external-file" type="file" accept="application/pdf,.pdf"></label>
+    <label>Importe total con IVA (€), opcional para cobros<input data-field="importeExterno" type="number" min="0" step="0.01"></label>
+    <div class="actions">
+     <button id="attach-external" type="button">Adjuntar presupuesto</button>
+     <button id="view-external" class="secondary" type="button" hidden>Ver PDF adjunto</button>
+     <button id="remove-external" class="secondary" type="button" hidden>Quitar PDF adjunto</button>
+    </div>
+   </div>
    <div class="card" id="quote-card">
     <h2>Preparar presupuesto</h2>
     <div class="grid">
@@ -67,6 +79,7 @@
    </div>
    <div class="card" id="payments-card">
     <h2>Cobros y señal</h2>
+    <label id="external-total-follow" hidden>Importe total del presupuesto adjunto con IVA (€)<input data-field="importeExterno" type="number" min="0" step="0.01"></label>
     <p class="muted">Registra la señal o los pagos parciales cuando conozcas el precio final.</p>
     <div id="payment-totals" class="totals"></div>
     <div id="payment-list"></div>
@@ -88,8 +101,8 @@
     <button id="save-follow" type="button" hidden>Guardar seguimiento</button>
     <button id="back-list" class="secondary" type="button" hidden>Ver presupuestos</button>
     <button id="resume-quote" class="secondary" type="button" hidden>Volver al presupuesto</button>
-    <button id="pdf-measure" hidden type="button">PDF de medición</button>
-    <button id="pdf-quote" hidden type="button">PDF de presupuesto</button>
+    <button id="pdf-measure" hidden type="button">Descargar PDF del parte</button>
+    <button id="pdf-quote" hidden type="button">Descargar PDF del presupuesto</button>
     <button id="ready" hidden type="button">Marcar listo para enviar</button>
    </div>
   </section>
@@ -127,7 +140,7 @@
   </section>
   <section id="team" class="page" hidden><h1>Equipo</h1><div class="card"><p>Las solicitudes nuevas aparecen aquí después de confirmar el correo. Autoriza o deniega el acceso desde esta lista.</p><div class="actions"><button id="refresh-team" class="secondary">Actualizar</button><button id="share-app" class="secondary">Compartir enlace</button></div><p id="team-mail-status" class="muted"></p><div id="team-list"></div></div></section>
  </main>
- <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v7.0</span></footer>
+ <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v9.0</span></footer>
 </div>
 <dialog id="mobile-launch" aria-labelledby="mobile-launch-title">
  <div class="launch-brand"><img src="icon-192.png" alt="" width="56" height="56"></div>
@@ -139,6 +152,12 @@
  </div>
  <p id="mobile-help" class="muted" role="status" hidden></p>
  <button id="mobile-copy" class="ghost" type="button" hidden>Copiar enlace</button>
+</dialog>
+<dialog id="preview-dialog">
+ <h2>Presupuesto adjunto</h2>
+ <iframe id="preview-frame" title="Vista previa del presupuesto PDF"></iframe>
+ <div class="actions"><a id="preview-download" class="preview-link" download>Descargar PDF</a>
+ <button id="preview-close" class="secondary" type="button">Cerrar</button></div>
 </dialog>
 <dialog id="email-dialog">
  <h2 id="email-title">Enviar presupuesto al cliente</h2>
