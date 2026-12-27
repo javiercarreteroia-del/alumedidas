@@ -10,3 +10,46 @@ label.check{flex-direction:row;align-items:center;margin:14px 0}label.check inpu
 .badge.pendiente_valorar,.badge.pendiente_envio{background:#fff0d4;color:#785019}
 #add-payment{margin-top:12px}
 .catalog-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+
+.team-count{display:inline-block;background:#c43b3b;color:white;border-radius:20px;padding:1px 7px;font-size:.75rem;vertical-align:middle}
+
+/* Tema de alto contraste para trabajo en exteriores */
+:root{color-scheme:dark;--ink:#d7f4ed;--nav:#20272b;--teal:#72e6ce;--teal-dark:#a0f4e1;--muted:#b7cacc;--line:#58676b;--bg:#181e21;--white:#252d31;--danger:#ffadad;color:var(--ink);background:var(--bg)}
+body{background:var(--bg);color:var(--ink)}
+.top{background:#20272b;border-bottom:1px solid var(--line);color:#e2fff7}
+.brand small{color:#b7d5d0}
+h1,h2,h3{color:#a0f4e1}
+nav button{color:#bceee1}
+nav button.selected{background:#72e6ce;color:#122522}
+.card,.stat{background:#252d31;border-color:var(--line);box-shadow:0 2px 6px #0003}
+label{color:#c8e9e1}
+input,select,textarea{background:#1b2226;border-color:#687a7e;color:#ecfff8}
+input::placeholder,textarea::placeholder{color:#a4b8bb;opacity:1}
+input:focus,select:focus,textarea:focus{border-color:#72e6ce}
+button{background:#72e6ce;color:#112620}
+button:hover{background:#a0f4e1;color:#10231e}
+button.secondary{color:#c7f5e9;background:#344146;border-color:#718387}
+button.secondary:hover{background:#405257}
+button.ghost{color:#bceee1;border-color:#718387}
+button.danger{background:#492d32;color:#ffc1c1;border:1px solid #865258}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #99ffe8;outline-offset:2px}
+.notice,.totals{background:#293c3d;color:#d7f4ed;border:1px solid #526b69}
+.eyebrow,summary,.stat b{color:#a0f4e1}
+.item-number,.badge{background:#34464a;color:#c5f5e9}
+.badge.aceptado{background:#244a38;color:#b4f5c8}
+.badge.rechazado{background:#4b2c31;color:#ffc1c1}
+.badge.sin_respuesta,.badge.pendiente,.badge.pendiente_valorar,.badge.pendiente_envio{background:#463c28;color:#ffe0a2}
+.bottom-actions{background:#181e21f5;border-top:1px solid #455357}
+dialog{background:#252d31;border-color:#647579;color:var(--ink)}
+dialog::backdrop{background:#101518aa}
+#toast{background:#293c3d;color:#e3fff6;border:1px solid #718387}
+.team-count{background:#a63d48;color:white}
+
+#mobile-launch{width:min(420px,92vw);padding:24px;border:1px solid #718387}
+#mobile-launch::backdrop{background:#101518bd}
+.launch-brand{margin-bottom:12px}
+.launch-brand img{border-radius:12px}
+.launch-actions{display:grid;grid-template-columns:1fr;gap:10px}
+.launch-actions button{min-height:48px}
+#mobile-help{line-height:1.55}
+#mobile-copy{margin-top:8px}

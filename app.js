@@ -313,12 +313,18 @@
   else store('alumedidas-demo-company',next);
   company=next;toast('Datos de empresa guardados.');
  }
- async function loadTeam(){
+ async function loadTeam(silent=false){
   if(role!=='admin'||!db)return;
   const {data,error}=await db.rpc('alu_equipo_lista');
-  if(error){toast(message(error));return}
+  if(error){if(!silent)toast(message(error));return}
+  const {data:mailReady,error:mailError}=await db.rpc('alu_avisos_listos');
+  $('team-mail-status').textContent=mailError?'Comprueba la instalación del sistema de avisos.':
+   mailReady?'Avisos por correo configurados.':'Configura el servicio de correo y los secretos de Vault para recibir avisos.';
+  const pending=(data||[]).filter(m=>m.estado==='pendiente').length;
+  $('team-count').textContent=String(pending);$('team-count').hidden=pending===0;
   $('team-list').innerHTML=(data||[]).map(m=>'<div class="team-row"><strong>'+esc(m.correo)+'</strong> · '+esc(m.estado)+
    '<div class="actions">'+(m.estado!=='aprobado'?'<button data-member="'+esc(m.id)+'" data-state="aprobado">Autorizar</button>':'')+
+   (m.estado==='pendiente'?'<button class="secondary" data-resend="'+esc(m.id)+'">Solicitar aviso por correo</button>':'')+
    (m.estado!=='denegado'?'<button class="secondary" data-member="'+esc(m.id)+'" data-state="denegado">Denegar / retirar</button>':'')+
    '</div></div>').join('')||'<p class="muted">No hay solicitudes todavía.</p>';
  }
@@ -346,7 +352,7 @@
   $('auth').hidden=true;$('shell').hidden=false;$('team-tab').hidden=role!=='admin';
   $('identity').textContent=user.email+' · '+(role==='admin'?'Administrador':'Medidor');
   $('mode').textContent='Empresa conectada · Los partes se comparten con el equipo autorizado.';
-  switchTab('editor');await refreshList();
+  switchTab('editor');await refreshList();if(role==='admin')await loadTeam(true);
  }
  async function init(){
   $('estado').innerHTML=Object.entries(A.states).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join('');
@@ -465,8 +471,26 @@
   toast('Envío manual registrado. Pendiente de respuesta.');
  });
  $('save-company').onclick=()=>run(saveCompany);
- $('refresh-team').onclick=loadTeam;
- $('team-list').onclick=e=>{const b=e.target.closest('[data-member]');if(!b)return;run(async()=>{
+ $('refresh-team').onclick=()=>loadTeam();
+ $('share-app').onclick=async()=>{
+  const url=location.origin+location.pathname;
+  try{
+   if(navigator.share){await navigator.share({title:'AluMedidas',url});return}
+   if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(url);toast('Enlace copiado.');return}
+  }catch(e){if(e.name==='AbortError')return}
+  window.prompt('Copia el enlace de AluMedidas',url);
+ };
+ $('team-list').onclick=e=>{
+  const resend=e.target.closest('[data-resend]');
+  if(resend){run(async()=>{
+   if(!confirm('¿Solicitar otro aviso a tu correo?'))return;
+   const {data,error}=await db.rpc('alu_reenviar_aviso',{p_id:resend.dataset.resend});if(error)throw error;
+   if(data==='sin_configurar')throw Error('Configura primero los datos de envío en Supabase Vault.');
+   if(data==='encolado')toast('Aviso solicitado. Comprueba tu correo.');
+   else if(data==='ya_encolado')toast('Ya hay un aviso reciente. Espera un minuto.');
+   else throw Error('No se pudo solicitar el aviso: '+data);
+  });return}
+  const b=e.target.closest('[data-member]');if(!b)return;run(async()=>{
   const {error}=await db.rpc('alu_equipo_estado',{p_id:b.dataset.member,p_estado:b.dataset.state});if(error)throw error;
   await loadTeam();toast('Acceso actualizado.');
  })};
@@ -475,7 +499,7 @@
  async function auth(register){
   if(!db)return;
   const email=$('auth-email').value.trim(),password=$('auth-password').value;
-  const res=register?await db.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}}):
+  const res=register?await db.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname,data:{alumedidas_registro:true}}}):
    await db.auth.signInWithPassword({email,password});
   if(res.error){$('auth-message').textContent=res.error.message;return}
   if(register&&!res.data.session){$('auth-message').textContent='Confirma tu correo y después inicia sesión.';return}
@@ -487,13 +511,54 @@
  setInterval(async()=>{
   if(!db||!user)return;
   if(!role){const {data}=await db.rpc('alu_mi_acceso');if(data?.estado==='aprobado')await enter(user)}
+  else if(role==='admin')await loadTeam(true);
  },30000);
+ const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+ const isIOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+ const isMobile=isIOS||/Android|Mobile|IEMobile|Opera Mini/i.test(navigator.userAgent);
+ const inApp=/WhatsApp|Instagram|FBAN|FBAV|Messenger|Line\//i.test(navigator.userAgent);
+ function installHelp(target){
+  const help=$(target);help.hidden=false;
+  help.textContent=inApp?
+   'Si no aparece la instalación, abre el menú de esta ventana y elige Abrir en Safari o Abrir en Chrome. También puedes copiar el enlace y pegarlo en el navegador.':
+   isIOS?'En Safari pulsa Compartir y después Añadir a pantalla de inicio. Si aparece Abrir como app web, actívalo.':
+   'En el menú de Chrome o de tu navegador busca Instalar aplicación o Añadir a pantalla de inicio.';
+  if(target==='mobile-help')$('mobile-copy').hidden=!inApp;
+ }
+ async function requestInstall(helpTarget){
+  if(installEvent){
+   const event=installEvent;installEvent=null;
+   try{
+    await event.prompt();
+    const choice=await event.userChoice;
+    if(choice?.outcome==='accepted'&&$('mobile-launch').open)$('mobile-launch').close();
+    return;
+   }catch{/* El navegador puede haber descartado la solicitud. */}
+  }
+  installHelp(helpTarget);
+ }
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e});
- $('install').onclick=async()=>{
-  if(installEvent){const e=installEvent;installEvent=null;await e.prompt();return}
-  $('install-help').hidden=false;$('install-help').textContent=/iPhone|iPad|iPod/.test(navigator.userAgent)?
-   'En Safari pulsa Compartir → Añadir a pantalla de inicio.':'En el menú del navegador elige Instalar aplicación o Añadir a pantalla de inicio.';
+ window.addEventListener('appinstalled',()=>{
+  installEvent=null;$('install').hidden=true;
+  if($('mobile-launch').open)$('mobile-launch').close();
+ });
+ $('install').onclick=()=>requestInstall('install-help');
+ $('mobile-install').onclick=()=>requestInstall('mobile-help');
+ $('mobile-use').onclick=()=>$('mobile-launch').close();
+ $('mobile-copy').onclick=async()=>{
+  const url=location.origin+location.pathname;
+  try{
+   if(!navigator.clipboard||!window.isSecureContext)throw Error('clipboard');
+   await navigator.clipboard.writeText(url);
+   $('mobile-help').textContent='Enlace copiado. Pégalo en Safari o Chrome.';
+  }catch{window.prompt('Copia este enlace y ábrelo en el navegador',url)}
  };
- if(matchMedia('(display-mode: standalone)').matches||navigator.standalone)$('install').hidden=true;
+ if(isStandalone())$('install').hidden=true;
+ else if(isMobile){
+  try{$('mobile-launch').showModal()}catch{
+   $('install-help').hidden=false;
+   $('install-help').textContent='Puedes usar AluMedidas aquí o pulsar Instalar app.';
+  }
+ }
  init();
 })();
