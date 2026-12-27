@@ -39,6 +39,15 @@
    if(i.tipo==='mampara'&&['Angular (L)','En U'].includes(i.layout))field('Lado B',A.dim(i.ladoB,d.unit)+' '+d.unit);
    if(i.tipo==='mampara'&&i.layout==='En U')field('Lado C',A.dim(i.ladoC,d.unit)+' '+d.unit);
    field('Serie / perfil',i.serie);field('Color exterior',i.colorExt);field('Color interior',i.colorInt);
+   field('Persiana',i.persiana||'Sin indicar');
+   if(i.persiana==='Sí, lleva'){
+    field('Tipo de persiana',i.tipoPersiana);if(i.tipoPersiana==='Otro')field('Otro tipo',i.otroTipoPersiana);
+    field('Motor',i.motorPersiana||'Por definir');field('Recogedor',i.recogedorPersiana||'Por definir');
+    if(i.recogedorPersiana==='Sí')field('Lado del recogedor (desde dentro)',i.ladoRecogedor||'Por definir');
+    if(i.mandoPersiana)field('Accionamiento anterior',i.mandoPersiana);
+    if(i.cajonPersiana)field('Cajón anterior',i.cajonPersiana);
+    field('Color persiana',i.colorPersiana);field('Detalles persiana',i.detallePersiana);
+   }
    if(!['cristal','mosquitera'].includes(i.tipo))field('Mosquitera',i.mosTipo&&i.mosTipo!=='Sin mosquitera'?i.mosTipo+' · '+i.mosCantidad+' por elemento':'Sin mosquitera');
    if(i.tipo!=='mosquitera'){field('Cristal',i.vidrio);field('Composición',i.vidrioDetalle);field('Espesor vidrio',i.espesor?i.espesor+' mm':'')}
    (i.paneles||[]).forEach((p,k)=>{if(p.ancho||p.alto||p.tipo)field('Hoja '+(k+1),[p.tipo,p.ancho&&p.alto?A.dim(p.ancho,d.unit)+' × '+A.dim(p.alto,d.unit)+' '+d.unit:''].filter(Boolean).join(' · '))});

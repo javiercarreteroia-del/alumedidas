@@ -126,6 +126,16 @@
    h+=field('Composición / cámara / seguridad',n,'vidrioDetalle',i.vidrioDetalle,'text','maxlength="160" placeholder="Ej. 4/16/4 bajo emisivo"');
    h+=field('Espesor vidrio (mm)',n,'espesor',i.espesor,'text','maxlength="40" placeholder="Ej. 6 o 4/16/4"');
    }
+   h+=select('¿Lleva persiana?',n,'persiana',i.persiana||'Sin indicar',['Sin indicar','No lleva','Sí, lleva']);
+   if(i.persiana==='Sí, lleva'){
+    h+=select('Tipo de persiana',n,'tipoPersiana',i.tipoPersiana||'Por definir',['Por definir','Monobloc','De guía','Otro']);
+    if(i.tipoPersiana==='Otro')h+=field('Otro tipo de persiana',n,'otroTipoPersiana',i.otroTipoPersiana||'','text','maxlength="100"');
+    h+=select('¿Lleva motor?',n,'motorPersiana',i.motorPersiana||'Por definir',['Por definir','Sí','No']);
+    h+=select('¿Lleva recogedor?',n,'recogedorPersiana',i.recogedorPersiana||'Por definir',['Por definir','Sí','No']);
+    if(i.recogedorPersiana==='Sí')h+=select('Lado del recogedor (visto desde dentro)',n,'ladoRecogedor',i.ladoRecogedor||'Por definir',['Por definir','Izquierda','Derecha']);
+    h+=field('Color de la persiana',n,'colorPersiana',i.colorPersiana||'','text','maxlength="80"');
+    h+=field('Detalles de persiana',n,'detallePersiana',i.detallePersiana||'','text','maxlength="160" placeholder="Modelo, lama, cajón…"');
+   }
    h+=field('Serie / perfil de aluminio',n,'serie',i.serie,'text','maxlength="100"');
    h+=field('Color exterior / RAL',n,'colorExt',i.colorExt,'text','maxlength="80"');
    h+=field('Color interior / RAL',n,'colorInt',i.colorInt,'text','maxlength="80"');
@@ -155,6 +165,9 @@
  }
  function updateTotals(){
   if(!current)return;
+  const quoteReady=stage==='office'&&(!!current.data.pdfExterno||current.data.items.every(i=>A.number(i.precio)>0));
+  $('pdf-measure').hidden=$('email-measure').hidden=stage==='follow'||quoteReady;
+  $('pdf-quote').hidden=$('email-pdf').hidden=!quoteReady;
   const t=A.totals(current.data);
   t.lines.forEach((l,n)=>{let el=$('line-'+n);if(el)el.textContent='Superficie de cálculo por elemento: '+l.area.toFixed(3).replace('.',',')+' m² · Importe: '+A.money(l.total)});
   $('totals').innerHTML='<div>Subtotal '+esc(A.money(t.subtotal))+' · Descuento '+esc(A.money(t.discount))+
@@ -179,18 +192,11 @@
   $('follow-card').hidden=stage!=='follow';
   $('payments-card').hidden=stage!=='follow';
   $('external-total-follow').hidden=!d.pdfExterno;
-  $('save').hidden=stage==='follow';
-  $('save').textContent=stage==='office'?'Guardar presupuesto':'Guardar parte';
-  $('email-measure').hidden=stage!=='measure'||!current.revision;
-  $('email-pdf').hidden=stage!=='office';
   $('edit-measures').hidden=stage==='measure';
   $('save-follow').hidden=stage!=='follow';
   $('back-list').hidden=stage==='measure'&&!current.revision;
   $('resume-quote').hidden=stage!=='measure'||!resumeStage;
-  $('email-measure').hidden=!current.revision||stage==='follow'||!!resumeStage;
   $('new').hidden=stage!=='measure';
-  $('pdf-measure').hidden=!current.revision||stage==='follow';
-  $('pdf-quote').hidden=!current.revision||stage==='measure'||!(current.data.pdfExterno||current.data.items.every(i=>A.number(i.precio)>0));
   $('reference').textContent=current.ref;
   document.querySelectorAll('[data-field]').forEach(el=>{el.value=d[el.dataset.field]??''});
   $('unit').value=d.unit;$('estado').value=d.estado;
@@ -265,7 +271,10 @@
  }
  async function run(fn){
   if(busy)return;busy=true;
-  try{await fn()}catch(e){toast(message(e))}finally{busy=false}
+  try{await fn()}catch(e){
+   if($('email-dialog').open)$('email-info').textContent=message(e);
+   else toast(message(e));
+  }finally{busy=false}
  }
  function pdf(kind){
   const err=A.validate(current.data,kind==='quote');if(err)throw Error(err);
@@ -289,14 +298,45 @@
   }else store(localKey,base64);
   return base64;
  }
+ async function measurementPdf(r){
+  const err=A.validate(r.data,false);if(err)throw Error(err);
+  if(!r.revision)return window.ALU_PDF.make(r,'measure').output('datauristring').split(',')[1];
+  try{return await storedPdf(r,'measure')}
+  catch(e){
+   // La descarga y el uso compartido del parte no dependen del archivo remoto.
+   toast('No se pudo archivar el PDF en Supabase. Se ha generado una copia local.');
+   return window.ALU_PDF.make(r,'measure').output('datauristring').split(',')[1];
+  }
+ }
+ async function measurementRecord(){
+  const err=A.validate(current.data,false);if(err)throw Error(err);
+  try{return await saveReport()}
+  catch(e){
+   toast('No se pudo guardar en Supabase. Puedes descargar o compartir una copia local.');
+   const local=clone(current);local.revision=0;return local;
+  }
+ }
+ async function shareMeasurement(){
+  const r=await measurementRecord(),b64=await measurementPdf(r);
+  const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  const file=new File([bytes],recordFilename(r,'measure'),{type:'application/pdf'});
+  if(!navigator.canShare?.({files:[file]}))throw Error('Este navegador no permite compartir archivos. Usa Descargar PDF del parte.');
+  try{await navigator.share({files:[file],title:'Parte de medición '+r.ref})}
+  catch(e){if(e.name!=='AbortError')throw e}
+ }
  async function downloadRecord(r,kind){
-  const b64=await storedPdf(r,kind),bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  const b64=kind==='measure'?await measurementPdf(r):await storedPdf(r,kind);
+  const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
   const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
   const a=document.createElement('a');a.href=url;a.download=recordFilename(r,kind);
   document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  }
  async function download(kind){
-  const r=await saveReport();await downloadRecord(r,kind);
+  if(kind==='quote'){
+   const err=A.validate(current.data,true);if(err)throw Error(err);
+   if(['pendiente_valorar','borrador'].includes(current.data.estado))current.data.estado='pendiente_envio';
+  }
+  const r=kind==='measure'?await measurementRecord():await saveReport();await downloadRecord(r,kind);
  }
  function openEmail(kind='quote'){
   emailKind=kind;
@@ -306,7 +346,7 @@
   $('email-to').value=(kind==='quote'?current.data.email:(company.email||current.data.correoOficina))||'';
   $('email-subject').value=(kind==='quote'?'Presupuesto ':'Parte de medición ')+current.ref;
   $('email-body').value=kind==='quote'?'Hola, adjuntamos su presupuesto. Quedamos a su disposición para cualquier consulta. Un saludo.':'Hola, adjunto el parte de medición de '+current.data.cliente+' para preparar el presupuesto. Un saludo.';
-  $('send-direct').textContent=kind==='quote'?'Guardar y enviar al cliente':'Guardar y enviar a oficina';
+  $('send-direct').textContent=kind==='quote'?'Enviar presupuesto con PDF':'Enviar parte con PDF';
   $('email-copy').parentElement.hidden=!cloud;
   updateEmailMode();
   $('email-dialog').showModal();
@@ -316,11 +356,19 @@
   $('send-direct').hidden=!auto;
   $('email-subject').readOnly=false;$('email-body').readOnly=false;
   $('manual-mail').open=!auto;
+  $('share-mail-pdf').hidden=!navigator.share||!navigator.canShare;
   $('email-info').textContent=auto?
    'El PDF guardado se adjuntará al correo desde el servidor. El envío requiere configurar Gmail en Supabase.':
    'Descarga el PDF, abre tu correo, adjúntalo y confirma el envío aquí cuando lo hayas enviado.';
  }
  $('email-to').addEventListener('input',updateEmailMode);
+ $('share-mail-pdf').onclick=()=>run(async()=>{
+  if(emailKind==='measure'){await shareMeasurement();return}
+  const r=await prepareEmail(),b64=await storedPdf(r,'quote');
+  const file=new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],recordFilename(r,'quote'),{type:'application/pdf'});
+  if(!navigator.canShare?.({files:[file]}))throw Error('Este navegador no permite compartir archivos.');
+  try{await navigator.share({files:[file],title:'Presupuesto '+r.ref})}catch(e){if(e.name!=='AbortError')throw e}
+ });
  async function prepareEmail(){
   const email=$('email-to').value.trim().toLowerCase();
   if(!validEmail(email))throw Error('Indica un correo de destino válido.');
@@ -337,7 +385,7 @@
  async function directEmail(){
   const r=await prepareEmail(),requestKey='alu-mail-'+emailKind+'-'+r.id+'-'+r.revision+'-'+$('email-to').value.trim().toLowerCase();
   let request=read(requestKey,null)||A.id();store(requestKey,request);
-  $('email-info').textContent='Enviando el presupuesto…';
+  $('email-info').textContent=emailKind==='quote'?'Enviando el presupuesto…':'Enviando el parte a oficina…';
   await storedPdf(r,emailKind);
   const {data,error}=await db.functions.invoke('alu-enviar-pdf',{body:{id:r.id,revision:r.revision,
    destino:$('email-to').value.trim().toLowerCase(),tipo:emailKind==='quote'?'presupuesto':'medicion',copia:$('email-copy').checked,peticion:request,asunto:$('email-subject').value,mensaje:$('email-body').value}});
@@ -498,12 +546,6 @@
   const del=e.target.closest('[data-delete]');if(del){run(()=>deleteReport(del.dataset.delete));return}
   const b=e.target.closest('[data-open]');if(b)openRecord(b.dataset.open);
  };
- $('ready').onclick=()=>run(async()=>{
-  const err=A.validate(current.data,true);if(err)throw Error(err);
-  if(['pendiente_valorar','borrador','pendiente_envio'].includes(current.data.estado)){
-   current.data.estado='pendiente_envio';persist();await saveReport();toast('Presupuesto listo y pendiente de enviar.');
-  }else throw Error('Este presupuesto ya tiene un estado de seguimiento.');
- });
  $('add-payment').onclick=()=>{
   const err=A.validate(current.data,true);if(err){toast(err);return}
   if(current.data.pdfExterno&&!A.number(current.data.importeExterno)){toast('Indica primero el importe total del PDF.');return}
@@ -570,14 +612,6 @@
   const {data,error}=await db.rpc('alu_presupuesto_quitar',{p_id:r.id,p_revision:r.revision});
   if(error)throw Error(message(error));
   current=normalizeRow(data);savedFingerprint=fingerprint();persist();renderEditor();toast('PDF retirado.');
- });
- $('save').onclick=()=>run(async()=>{
-  if(stage==='office'){
-   const err=A.validate(current.data,true);if(err)throw Error(err);
-   if(['pendiente_valorar','borrador'].includes(current.data.estado))current.data.estado='pendiente_envio';
-  }
-  const r=await saveReport();await storedPdf(r,stage==='office'?'quote':'measure');renderEditor();
-  toast(stage==='office'?'Presupuesto guardado.':'Parte guardado. Ya puedes enviarlo a oficina.');
  });
  $('edit-measures').onclick=()=>{resumeStage=stage;stage='measure';renderEditor()};
  $('resume-quote').onclick=()=>run(async()=>{await saveReport();stage=resumeStage||'office';resumeStage='';renderEditor()});

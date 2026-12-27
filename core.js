@@ -25,6 +25,7 @@
  const item=()=>({tipo:'ventana',apertura:'Oscilobatiente',sentido:'Por definir',hojas:1,
   layout:layouts[0],fijas:1,moviles:1,ancho:0,alto:0,ladoB:0,ladoC:0,
   vidrio:glass[0],vidrioDetalle:'',espesor:'',serie:'',colorExt:'',colorInt:'',
+  persiana:'No lleva',tipoPersiana:'Por definir',motorPersiana:'Por definir',recogedorPersiana:'Por definir',ladoRecogedor:'Por definir',colorPersiana:'',detallePersiana:'',
   ubicacion:'',cantidad:1,precio:null,basePrecio:'unidad',extras:0,notas:'',paneles:[],mosTipo:'Sin mosquitera',mosCantidad:0,mosPrecio:0,vidrioPrecio:0,vidrioArea:0});
  const draft=(empresa,unit='cm')=>({cliente:'',telefono:'',direccion:'',email:'',fecha:today(),
   medidor:'',unit,items:[item()],estado:'pendiente_valorar',pagos:[],fechaEnvio:'',emailEnviado:'',seguimiento:'',descuento:0,iva:21,
