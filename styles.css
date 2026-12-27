@@ -53,3 +53,24 @@ dialog::backdrop{background:#101518aa}
 .launch-actions button{min-height:48px}
 #mobile-help{line-height:1.55}
 #mobile-copy{margin-top:8px}
+
+/* Flujo de trabajo */
+#editor .measure-summary{display:none}
+#editor[data-stage="measure"] .office-prices,
+#editor[data-stage="measure"] .item-card > .muted:not(.measure-summary){display:none}
+#editor[data-stage="office"] .measure-fields,
+#editor[data-stage="office"] .item-card > .muted:not(.measure-summary),
+#editor[data-stage="follow"] .item-card > .muted:not(.measure-summary),
+#editor[data-stage="office"] [data-remove],
+#editor[data-stage="follow"] [data-remove],
+#editor[data-stage="office"] #add-item,
+#editor[data-stage="follow"] #add-item{display:none}
+#editor[data-stage="office"] .measure-summary,
+#editor[data-stage="follow"] .measure-summary{display:block}
+#editor[data-stage="follow"] .customer-card,
+#editor[data-stage="follow"] .section-title,
+#editor[data-stage="follow"] .office-prices{display:none}
+#email-dialog label{margin:10px 0}
+#email-dialog textarea[readonly],#email-dialog input[readonly]{opacity:.75}
+
+.record-actions{display:flex;gap:8px;flex-wrap:wrap}

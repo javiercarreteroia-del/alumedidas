@@ -2,7 +2,7 @@
  const A=window.ALU,$=id=>document.getElementById(id),esc=A.esc;
  const cfg=window.ALU_CONFIG||{},cloud=!!(cfg.supabaseUrl&&cfg.supabasePublishableKey);
  let catalog=[],db=null,user=null,role='',company={nombre:'Carpintería de aluminio',nif:'',direccion:'',telefono:'',email:'',unit:'cm'};
- let current=null,records=[],tab='editor',savedFingerprint='',busy=false,toastTimer,authGeneration=0,installEvent=null,emailKind='quote';
+ let resumeStage='',current=null,records=[],tab='editor',savedFingerprint='',busy=false,toastTimer,authGeneration=0,installEvent=null,emailKind='quote',stage='measure';
  const clone=o=>JSON.parse(JSON.stringify(o));
  const validEmail=s=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s).trim());
  const key=()=>cloud?'alumedidas-draft-'+user?.id:'alumedidas-demo-draft';
@@ -14,7 +14,7 @@
  function persist(){if(current)store(key(),current)}
  function fresh(){
   current={id:A.id(),ref:A.ref(),revision:0,data:A.draft(company,company.unit||'cm')};
-  current.data.medidor=user?.email||'';savedFingerprint='';persist();renderEditor();
+  resumeStage='';stage='measure';current.data.medidor=user?.email||'';savedFingerprint='';persist();renderEditor();
  }
  function switchTab(t){
   if(t==='team'&&role!=='admin')return;
@@ -107,7 +107,7 @@
    const open=A.openings[i.tipo]||A.openings.otro;
    if(!open.includes(i.apertura))i.apertura=open[0];
    let h='<article class="card item-card"><div class="item-title"><h3>'+esc(i.tipoNombre||A.types[i.tipo]||i.tipo)+' '+(n+1)+'</h3>'+
-    '<button class="danger" data-remove="'+n+'" type="button">Quitar</button></div><div class="grid">';
+    '<button class="danger" data-remove="'+n+'" type="button">Quitar</button></div><div class="measure-fields"><div class="grid">';
    h+='<label>Tipo de elemento<select data-element-type="'+n+'">'+typeOptions(i)+'</select></label>';
    h+=field('Ubicación (salón, baño…)',n,'ubicacion',i.ubicacion,'text','maxlength="120"');
    h+=select(shower?'Apertura':i.tipo==='mosquitera'?'Tipo de mosquitera':'Sistema / apertura',n,'apertura',i.apertura,open);
@@ -139,7 +139,7 @@
      opts(['Por definir','Fija','Móvil','Oscilobatiente','Abatible','Corredera'],p.tipo)+'</select></label>';
     for(const k2 of ['ancho','alto'])h+='<label>'+esc(k2)+' ('+current.data.unit+')<input type="number" min="0" step="any" data-i="'+n+'" data-p="'+k+'" data-k="'+k2+'" value="'+esc(p[k2]?A.dim(p[k2],current.data.unit):'')+'"></label>';
    });
-   h+='</div></details><details><summary>Oficina · precios y extras</summary><div class="grid subgrid">';
+   h+='</div></details></div><p class="measure-summary muted">'+esc(A.dim(i.ancho,current.data.unit)+' × '+A.dim(i.alto,current.data.unit)+' '+current.data.unit+' · '+i.cantidad+' ud. · '+i.apertura+(i.vidrio?' · '+i.vidrio:''))+'</p><details class="office-prices" open><summary>Precios y extras</summary><div class="grid subgrid">';
    h+=select('Tarifa',n,'basePrecio',i.basePrecio,['unidad','m2']);
    h+=field(['cristal','mosquitera'].includes(i.tipo)?'Precio base (€)':'Precio base sin cristal ni mosquitera (€)',n,'precio',i.precio,'number','min="0" step="0.01" inputmode="decimal"');
    if(!['cristal','mosquitera'].includes(i.tipo)){
@@ -169,7 +169,21 @@
  function renderEditor(){
   if(!current)return;
   const d=current.data;
-  $('editor-title').textContent=current.revision?'Editar presupuesto':'Nuevo parte';
+  $('editor-title').textContent=stage==='measure'?(current.revision?'Editar parte':'Nuevo parte'):stage==='office'?'Preparar presupuesto':'Seguimiento del presupuesto';
+  const editor=$('editor');editor.dataset.stage=stage;
+  $('quote-card').hidden=stage!=='office';
+  $('follow-card').hidden=stage!=='follow';
+  $('payments-card').hidden=stage!=='follow';
+  $('save').hidden=stage==='follow';
+  $('save').textContent=stage==='office'?'Guardar presupuesto':'Guardar parte';
+  $('email-measure').hidden=stage!=='measure'||!current.revision;
+  $('email-pdf').hidden=stage!=='office';
+  $('edit-measures').hidden=stage==='measure';
+  $('save-follow').hidden=stage!=='follow';
+  $('back-list').hidden=stage==='measure'&&!current.revision;
+  $('resume-quote').hidden=stage!=='measure'||!resumeStage;
+  $('email-measure').hidden=stage!=='measure'||!current.revision||!!resumeStage;
+  $('new').hidden=stage!=='measure';
   $('reference').textContent=current.ref;
   document.querySelectorAll('[data-field]').forEach(el=>{el.value=d[el.dataset.field]??''});
   $('unit').value=d.unit;$('estado').value=d.estado;
@@ -210,7 +224,7 @@
     (d.fechaEnvio?'<div class="muted">Enviado: '+esc(A.date(d.fechaEnvio))+'</div>':'')+
     (d.seguimiento?'<div class="'+(late?'late':'muted')+'">Seguimiento: '+esc(A.date(d.seguimiento))+'</div>':'')+
     '<strong>'+esc(A.money(A.totals(d).total))+'</strong>'+
-    ((d.pagos||[]).length||d.estado==='aceptado'?'<div class="muted">Pendiente de pago: '+esc(A.money(A.payments(d).balance))+'</div>':'')+'</div><button class="secondary" data-open="'+esc(r.id)+'">Abrir</button></article>';
+    ((d.pagos||[]).length||d.estado==='aceptado'?'<div class="muted">Pendiente de pago: '+esc(A.money(A.payments(d).balance))+'</div>':'')+'</div><div class="record-actions"><button class="secondary" data-open="'+esc(r.id)+'">Abrir</button><button class="danger" data-delete="'+esc(r.id)+'">Eliminar</button></div></article>';
   }).join(''):'<p class="muted">No hay presupuestos que coincidan.</p>';
  }
  function newClient(){
@@ -222,7 +236,7 @@
   const r=records.find(x=>x.id===id);if(!r)return;
   if(current&&fingerprint()!==savedFingerprint&&current.data.cliente&&
    !confirm('¿Abrir este presupuesto y descartar los cambios sin guardar?'))return;
-  current=clone(r);savedFingerprint=fingerprint();persist();renderEditor();switchTab('editor');
+  current=clone(r);resumeStage='';stage=['pendiente_valorar','borrador'].includes(r.data.estado)?'office':r.data.estado==='pendiente_envio'?'office':'follow';savedFingerprint=fingerprint();persist();renderEditor();switchTab('editor');
  }
  async function saveReport(){
   const err=A.validate(current.data,false);if(err)throw Error(err);
@@ -255,23 +269,33 @@
   const err=A.validate(current.data,kind==='quote');if(err)throw Error(err);
   $('email-title').textContent=kind==='quote'?'Enviar presupuesto al cliente':'Enviar parte a oficina';
   $('email-label').textContent=kind==='quote'?'Correo del cliente *':'Correo de la oficina *';
-  $('email-to').value=(kind==='quote'?current.data.email:company.email)||'';
-  $('send-direct').hidden=!(cloud&&cfg.emailFunction===true);
+  $('email-to').value=(kind==='quote'?current.data.email:(company.email||current.data.correoOficina))||'';
+  $('email-subject').value=(kind==='quote'?'Presupuesto ':'Parte de medición ')+current.ref;
+  $('email-body').value=kind==='quote'?'Hola, adjuntamos su presupuesto. Quedamos a su disposición para cualquier consulta. Un saludo.':'Hola, adjunto el parte de medición de '+current.data.cliente+' para preparar el presupuesto. Un saludo.';
+  $('send-direct').textContent=kind==='quote'?'Guardar y enviar al cliente':'Guardar y enviar a oficina';
   $('email-copy').parentElement.hidden=!(cloud&&cfg.emailFunction===true);
-  $('open-mail').hidden=cloud&&cfg.emailFunction===true;
-  $('mark-sent').hidden=cloud&&cfg.emailFunction===true;
-  $('download-pdf').hidden=cloud&&cfg.emailFunction===true;
-  $('email-info').textContent=cloud&&cfg.emailFunction===true?
-   (kind==='quote'?'El envío registrado dejará el presupuesto pendiente de respuesta.':'El parte quedará guardado para su valoración en oficina.'):
-   'El correo automático no está configurado. Guarda y descarga el PDF, adjúntalo en tu correo y confirma el envío manualmente.';
+  updateEmailMode();
   $('email-dialog').showModal();
  }
+ function updateEmailMode(){
+  const auto=cloud&&cfg.emailFunction===true;
+  $('send-direct').hidden=!auto;
+  $('email-subject').readOnly=auto;$('email-body').readOnly=auto;
+  $('manual-mail').open=!auto;
+  $('email-info').textContent=auto?
+   'El servicio automático utiliza su mensaje predefinido. También puedes usar las opciones de correo manual.':
+   'Descarga el PDF, abre tu correo, adjúntalo y confirma el envío aquí cuando lo hayas enviado.';
+ }
+ $('email-to').addEventListener('input',updateEmailMode);
  async function prepareEmail(){
   const email=$('email-to').value.trim().toLowerCase();
-  if(!validEmail(email))throw Error('Indica un correo de cliente válido.');
-  if(emailKind==='quote')current.data.email=email;
-  else if(cloud&&cfg.emailFunction===true&&email!==(company.email||'').trim().toLowerCase())
-   throw Error('Para el envío automático usa el correo de oficina configurado en Empresa.');
+  if(!validEmail(email))throw Error('Indica un correo de destino válido.');
+  if(emailKind==='quote'){
+   current.data.email=email;
+   if(['pendiente_valorar','borrador'].includes(current.data.estado))current.data.estado='pendiente_envio';
+  }
+  else current.data.correoOficina=email;
+
   persist();
   const err=A.validate(current.data,emailKind==='quote');if(err)throw Error(err);
   return await saveReport();
@@ -296,6 +320,7 @@
   const {data:row,error:readError}=await db.from('alu_partes').select('*').eq('id',r.id).single();
   if(!readError&&row){current=normalizeRow(row);savedFingerprint=fingerprint();persist();renderEditor()}
   $('email-dialog').close();toast(emailKind==='quote'?'Envío aceptado y registrado. Pendiente de respuesta.':'Parte enviado y registrado.');
+  if(emailKind==='quote'){stage='follow';renderEditor()}else switchTab('list');
  }
  function renderCompany(){
   document.querySelectorAll('[data-company]').forEach(e=>{e.value=company[e.dataset.company]||'';e.disabled=cloud&&role!=='admin'});
@@ -355,7 +380,7 @@
   switchTab('editor');await refreshList();if(role==='admin')await loadTeam(true);
  }
  async function init(){
-  $('estado').innerHTML=Object.entries(A.states).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join('');
+  $('estado').innerHTML=Object.entries(A.states).map(([v,l])=>'<option value="'+v+'"'+(['pendiente_respuesta','aceptado','rechazado','sin_respuesta','pendiente_envio','pendiente_valorar','borrador','enviado'].includes(v)?'':' hidden')+'>'+esc(l)+'</option>').join('');
   $('filter').innerHTML+Object.entries(A.states).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join('');
   if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
   if(!cloud){
@@ -417,7 +442,27 @@
  }));
  $('unit').onchange=()=>{current.data.unit=$('unit').value;persist();renderItems()};
  $('search').oninput=renderList;$('filter').onchange=renderList;$('payment-filter').onchange=renderList;
- $('records').onclick=e=>{const b=e.target.closest('[data-open]');if(b)openRecord(b.dataset.open)};
+ async function deleteReport(id){
+  const r=records.find(x=>x.id===id);if(!r)return;
+  if(!confirm('¿Eliminar definitivamente el parte de '+r.data.cliente+' ('+r.ref+')? Se borrarán sus medidas, presupuesto y cobros guardados.'))return;
+  if(cloud){
+   const {error}=await db.rpc('alu_eliminar_parte',{p_id:r.id,p_revision:r.revision});
+   if(error)throw Error(error.code==='40001'?'El parte ha cambiado. Actualiza la lista antes de eliminarlo.':message(error));
+  }else{
+   const saved=read('alumedidas-demo-records',[]);
+   const latest=saved.find(x=>x.id===id);
+   if(!latest||latest.revision!==r.revision)throw Error('El parte ha cambiado. Actualiza la lista antes de eliminarlo.');
+   store('alumedidas-demo-records',saved.filter(x=>x.id!==id));
+  }
+  if(current?.id===id)fresh();
+  records=records.filter(x=>x.id!==id);renderList();
+  if(cloud)await refreshList();
+  toast('Parte eliminado.');
+ }
+ $('records').onclick=e=>{
+  const del=e.target.closest('[data-delete]');if(del){run(()=>deleteReport(del.dataset.delete));return}
+  const b=e.target.closest('[data-open]');if(b)openRecord(b.dataset.open);
+ };
  $('ready').onclick=()=>run(async()=>{
   const err=A.validate(current.data,true);if(err)throw Error(err);
   if(['pendiente_valorar','borrador','pendiente_envio'].includes(current.data.estado)){
@@ -448,7 +493,18 @@
    toast('Cobro eliminado.');
   });
  };
- $('save').onclick=()=>run(async()=>{await saveReport();toast('Parte guardado.')});
+ $('save').onclick=()=>run(async()=>{
+  if(stage==='office'){
+   const err=A.validate(current.data,true);if(err)throw Error(err);
+   if(['pendiente_valorar','borrador'].includes(current.data.estado))current.data.estado='pendiente_envio';
+  }
+  await saveReport();renderEditor();
+  toast(stage==='office'?'Presupuesto guardado.':'Parte guardado. Ya puedes enviarlo a oficina.');
+ });
+ $('edit-measures').onclick=()=>{resumeStage=stage;stage='measure';renderEditor()};
+ $('resume-quote').onclick=()=>run(async()=>{await saveReport();stage=resumeStage||'office';resumeStage='';renderEditor()});
+ $('back-list').onclick=()=>switchTab('list');
+ $('save-follow').onclick=()=>run(async()=>{await saveReport();toast('Seguimiento guardado.');switchTab('list')});
  $('pdf-measure').onclick=()=>run(async()=>download('measure'));
  $('pdf-quote').onclick=()=>run(async()=>download('quote'));
  $('email-pdf').onclick=()=>run(async()=>openEmail('quote'));
@@ -458,7 +514,7 @@
  $('download-pdf').onclick=()=>run(async()=>{await prepareEmail();download(emailKind);toast('PDF descargado. Adjunta el archivo al correo.')});
  $('open-mail').onclick=()=>run(async()=>{
   const r=await prepareEmail();const subject=(emailKind==='quote'?'Presupuesto ':'Parte de medición ')+r.ref;
-  location.href='mailto:'+encodeURIComponent($('email-to').value.trim())+'?subject='+encodeURIComponent(subject)+'&body='+encodeURIComponent('Hola, adjuntamos el documento '+r.ref+'. Un saludo.');
+  location.href='mailto:'+encodeURIComponent($('email-to').value.trim())+'?subject='+encodeURIComponent($('email-subject').value||subject)+'&body='+encodeURIComponent($('email-body').value);
   $('email-info').textContent='Adjunta el PDF descargado en tu aplicación de correo. Al enviarlo, vuelve y confirma el envío manual.';
  });
  $('mark-sent').onclick=()=>run(async()=>{
@@ -468,7 +524,8 @@
    current.data.fechaEnvio=A.today();current.data.emailEnviado=current.data.email;current.data.estado='pendiente_respuesta';
   }else current.data.fechaMedicionEnviada=A.today();
   persist();await saveReport();$('email-dialog').close();
-  toast('Envío manual registrado. Pendiente de respuesta.');
+  toast('Envío manual registrado.');
+  if(emailKind==='quote'){stage='follow';renderEditor()}else switchTab('list');
  });
  $('save-company').onclick=()=>run(saveCompany);
  $('refresh-team').onclick=()=>loadTeam();

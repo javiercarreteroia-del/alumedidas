@@ -38,8 +38,8 @@
  <main>
   <section id="editor" class="page">
    <div class="page-title"><div><p class="eyebrow">MEDICIÓN EN OBRA</p><h1 id="editor-title">Nuevo parte</h1><p id="reference" class="muted"></p></div><button id="new" class="secondary" type="button">Nuevo cliente</button></div>
-   <div class="card">
-    <h2>1. Datos del cliente</h2>
+   <div class="card customer-card">
+    <h2>Datos del cliente</h2>
     <div class="grid">
      <label>Cliente *<input data-field="cliente" autocomplete="name" placeholder="Nombre o empresa" maxlength="160"></label>
      <label>Teléfono *<input data-field="telefono" type="tel" autocomplete="tel" placeholder="Número de contacto" maxlength="40"></label>
@@ -50,14 +50,14 @@
      <label>Unidad de las medidas<select id="unit"><option value="cm">Centímetros (cm)</option><option value="m">Metros (m)</option><option value="mm">Milímetros (mm)</option></select></label>
     </div>
    </div>
-   <div class="section-title"><h2>2. Elementos</h2><button id="add-item" type="button">+ Añadir elemento</button></div>
+   <div class="section-title"><h2>Elementos y medidas</h2><button id="add-item" type="button">+ Añadir elemento</button></div>
    <div id="items"></div>
-   <div class="card">
-    <h2>3. Presupuesto y seguimiento</h2>
+   <div class="card" id="quote-card">
+    <h2>Preparar presupuesto</h2>
     <div class="grid">
-     <label>Estado<select data-field="estado" id="estado"></select></label>
-     <label>Próximo contacto<input data-field="seguimiento" type="date"></label>
-     <label>Fecha de envío<input data-field="fechaEnvio" type="date"></label>
+     
+     
+     
      <label>Descuento global (%)<input data-field="descuento" type="number" min="0" max="100" step="0.01"></label>
      <label>IVA (%)<input data-field="iva" type="number" min="0" max="100" step="0.01"></label>
      <label class="wide">Condiciones del presupuesto<textarea data-field="condiciones" rows="2" maxlength="3000" placeholder="Plazo, instalación, validez del precio…"></textarea></label>
@@ -66,19 +66,31 @@
     <div id="totals" class="totals"></div>
    </div>
    <div class="card" id="payments-card">
-    <h2>4. Cobros y señal</h2>
+    <h2>Cobros y señal</h2>
     <p class="muted">Registra la señal o los pagos parciales cuando conozcas el precio final.</p>
     <div id="payment-totals" class="totals"></div>
     <div id="payment-list"></div>
     <button id="add-payment" class="secondary" type="button">+ Registrar cobro</button>
    </div>
+   <div class="card" id="follow-card" hidden>
+    <h2>Seguimiento</h2>
+    <div class="grid">
+     <label>Estado<select data-field="estado" id="estado"></select></label>
+     <label>Próximo contacto<input data-field="seguimiento" type="date"></label>
+     <label>Fecha de envío<input data-field="fechaEnvio" type="date"></label>
+    </div>
+   </div>
    <div class="actions bottom-actions">
     <button id="save" type="button">Guardar parte</button>
-    <button id="pdf-measure" class="secondary" type="button">PDF de medición</button>
-    <button id="pdf-quote" class="secondary" type="button">PDF de presupuesto</button>
-    <button id="email-measure" class="secondary" type="button">Enviar parte a oficina</button>
-    <button id="ready" class="secondary" type="button">Marcar listo para enviar</button>
-    <button id="email-pdf" type="button">Finalizar y enviar presupuesto</button>
+    <button id="email-measure" class="secondary" type="button" hidden>Enviar a oficina</button>
+    <button id="email-pdf" type="button" hidden>Enviar al cliente</button>
+    <button id="edit-measures" class="secondary" type="button" hidden>Editar medidas</button>
+    <button id="save-follow" type="button" hidden>Guardar seguimiento</button>
+    <button id="back-list" class="secondary" type="button" hidden>Ver presupuestos</button>
+    <button id="resume-quote" class="secondary" type="button" hidden>Volver al presupuesto</button>
+    <button id="pdf-measure" hidden type="button">PDF de medición</button>
+    <button id="pdf-quote" hidden type="button">PDF de presupuesto</button>
+    <button id="ready" hidden type="button">Marcar listo para enviar</button>
    </div>
   </section>
   <section id="list" class="page" hidden>
@@ -115,7 +127,7 @@
   </section>
   <section id="team" class="page" hidden><h1>Equipo</h1><div class="card"><p>Las solicitudes nuevas aparecen aquí después de confirmar el correo. Autoriza o deniega el acceso desde esta lista.</p><div class="actions"><button id="refresh-team" class="secondary">Actualizar</button><button id="share-app" class="secondary">Compartir enlace</button></div><p id="team-mail-status" class="muted"></p><div id="team-list"></div></div></section>
  </main>
- <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v4.0</span></footer>
+ <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v6.0</span></footer>
 </div>
 <dialog id="mobile-launch" aria-labelledby="mobile-launch-title">
  <div class="launch-brand"><img src="icon-192.png" alt="" width="56" height="56"></div>
@@ -133,14 +145,20 @@
  <p>Indica el correo de destino. El documento se guardará antes del envío.</p>
  <label><span id="email-label">Correo del cliente *</span><input id="email-to" type="email" placeholder="cliente@ejemplo.es"></label>
  <label class="check"><input id="email-copy" type="checkbox" checked> Enviarme una copia</label>
+ <label>Asunto<input id="email-subject" maxlength="160"></label>
+ <label>Mensaje<textarea id="email-body" rows="5" maxlength="2000"></textarea></label>
  <p id="email-info" class="muted" role="status"></p>
  <div class="actions">
-  <button id="send-direct" hidden>Guardar y enviar al cliente</button>
-  <button id="download-pdf" class="secondary">Guardar y descargar PDF</button>
-  <button id="open-mail" class="secondary">Abrir correo</button>
-  <button id="mark-sent" class="secondary">Confirmar envío manual</button>
-  <button id="close-email" class="secondary">Cerrar</button>
+  <button id="send-direct" hidden>Guardar y enviar</button>
  </div>
+ <details id="manual-mail"><summary>Correo manual y PDF</summary>
+  <div class="actions">
+   <button id="download-pdf" class="secondary">Guardar y descargar PDF</button>
+   <button id="open-mail" class="secondary">Abrir correo</button>
+   <button id="mark-sent" class="secondary">Confirmar envío manual</button>
+  </div>
+ </details>
+ <div class="actions"><button id="close-email" class="secondary">Cerrar</button></div>
 </dialog>
 <dialog id="payment-dialog">
  <h2>Registrar cobro</h2>
