@@ -138,7 +138,7 @@
   </section>
   <section id="team" class="page" hidden><h1>Equipo</h1><div class="card"><p>Las solicitudes nuevas aparecen aquí después de confirmar el correo. Autoriza o deniega el acceso desde esta lista.</p><div class="actions"><button id="refresh-team" class="secondary">Actualizar</button><button id="share-app" class="secondary">Compartir enlace</button></div><p id="team-mail-status" class="muted"></p><div id="team-list"></div></div></section>
  </main>
- <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v10.0</span></footer>
+ <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v11.0</span></footer>
 </div>
 <dialog id="mobile-launch" aria-labelledby="mobile-launch-title">
  <div class="launch-brand"><img src="icon-192.png" alt="" width="56" height="56"></div>
@@ -150,6 +150,16 @@
  </div>
  <p id="mobile-help" class="muted" role="status" hidden></p>
  <button id="mobile-copy" class="ghost" type="button" hidden>Copiar enlace</button>
+</dialog>
+<dialog id="install-dialog" aria-labelledby="install-title">
+ <h2 id="install-title">Instalar AluMedidas</h2>
+ <p id="install-status" role="status"></p>
+ <ol id="install-steps"></ol>
+ <p class="muted">La opción de instalación depende del navegador. Si ya tienes AluMedidas instalada, búscala en la pantalla de inicio.</p>
+ <div class="actions">
+  <button id="install-copy-link" class="secondary" type="button">Copiar enlace</button>
+  <button id="install-close" type="button">Cerrar</button>
+ </div>
 </dialog>
 <dialog id="preview-dialog">
  <h2>Presupuesto adjunto</h2>

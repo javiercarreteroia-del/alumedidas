@@ -686,42 +686,64 @@
  const isIOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  const isMobile=isIOS||/Android|Mobile|IEMobile|Opera Mini/i.test(navigator.userAgent);
  const inApp=/WhatsApp|Instagram|FBAN|FBAV|Messenger|Line\//i.test(navigator.userAgent);
- function installHelp(target){
-  const help=$(target);help.hidden=false;
-  help.textContent=inApp?
-   'Si no aparece la instalación, abre el menú de esta ventana y elige Abrir en Safari o Abrir en Chrome. También puedes copiar el enlace y pegarlo en el navegador.':
-   isIOS?'En Safari pulsa Compartir y después Añadir a pantalla de inicio. Si aparece Abrir como app web, actívalo.':
-   'En el menú de Chrome o de tu navegador busca Instalar aplicación o Añadir a pantalla de inicio.';
-  if(target==='mobile-help')$('mobile-copy').hidden=!inApp;
+ function installHelp(reason){
+  const launch=$('mobile-launch');if(launch.open)launch.close();
+  $('install-status').textContent=reason;
+  const steps=inApp?[
+   'Abre el menú de esta ventana y elige Abrir en Chrome o Safari.',
+   'Si no aparece esa opción, copia el enlace y pégalo en Chrome o Safari.',
+   'En el navegador, usa su menú para añadir AluMedidas a la pantalla de inicio.'
+  ]:isIOS?[
+   'Abre esta página en Safari.',
+   'Pulsa Compartir (el cuadrado con una flecha hacia arriba).',
+   'Pulsa Añadir a pantalla de inicio y confirma Añadir. Activa Abrir como app web si aparece.'
+  ]:[
+   'En Android abre esta página en Chrome.',
+   'Pulsa los tres puntos del menú de Chrome.',
+   'Elige Instalar aplicación o Añadir a pantalla de inicio y confirma.',
+   'En ordenador, usa el icono de instalación de la barra de direcciones o el menú de Chrome.'
+  ];
+  $('install-steps').replaceChildren(...steps.map(step=>{const li=document.createElement('li');li.textContent=step;return li}));
+  const dialog=$('install-dialog');if(!dialog.open)dialog.showModal();
  }
- async function requestInstall(helpTarget){
+ async function requestInstall(){
+  if(isStandalone()){$('install').hidden=true;return}
+  if(inApp){installHelp('Abre AluMedidas en el navegador del móvil para instalarla.');return}
   if(installEvent){
    const event=installEvent;installEvent=null;
    try{
     await event.prompt();
     const choice=await event.userChoice;
-    if(choice?.outcome==='accepted'&&$('mobile-launch').open)$('mobile-launch').close();
+    if(choice?.outcome==='accepted'){
+     if($('mobile-launch').open)$('mobile-launch').close();
+     return;
+    }
+    installHelp('La instalación no se ha completado. Puedes intentarlo desde el menú del navegador.');
     return;
    }catch{/* El navegador puede haber descartado la solicitud. */}
   }
-  installHelp(helpTarget);
+  installHelp('El navegador no ha abierto el aviso automático. Sigue estos pasos para instalarla.');
  }
  window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e});
  window.addEventListener('appinstalled',()=>{
   installEvent=null;$('install').hidden=true;
   if($('mobile-launch').open)$('mobile-launch').close();
+  if($('install-dialog').open)$('install-dialog').close();
  });
- $('install').onclick=()=>requestInstall('install-help');
- $('mobile-install').onclick=()=>requestInstall('mobile-help');
+ $('install').onclick=requestInstall;
+ $('mobile-install').onclick=requestInstall;
  $('mobile-use').onclick=()=>$('mobile-launch').close();
- $('mobile-copy').onclick=async()=>{
+ $('install-close').onclick=()=>$('install-dialog').close();
+ async function copyInstallLink(target='install-status'){
   const url=location.origin+location.pathname;
   try{
    if(!navigator.clipboard||!window.isSecureContext)throw Error('clipboard');
    await navigator.clipboard.writeText(url);
-   $('mobile-help').textContent='Enlace copiado. Pégalo en Safari o Chrome.';
+   $(target).textContent='Enlace copiado. Pégalo en Chrome o Safari.';
   }catch{window.prompt('Copia este enlace y ábrelo en el navegador',url)}
- };
+ }
+ $('install-copy-link').onclick=()=>copyInstallLink();
+ $('mobile-copy').onclick=()=>copyInstallLink('mobile-help');
  if(isStandalone())$('install').hidden=true;
  else if(isMobile){
   try{$('mobile-launch').showModal()}catch{
