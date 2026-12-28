@@ -3,6 +3,7 @@
  const cfg=window.ALU_CONFIG||{},cloud=!!(cfg.supabaseUrl&&cfg.supabasePublishableKey);
  let catalog=[],db=null,user=null,role='',company={nombre:'Carpintería de aluminio',nif:'',direccion:'',telefono:'',email:'',emailComercial:'',unit:'cm'};
  let mailPrefs={oficina:'',comercial:''};
+ let editingPayment=null;
  let resumeStage='',current=null,records=[],tab='editor',savedFingerprint='',busy=false,toastTimer,authGeneration=0,emailKind='quote',stage='measure';
  const clone=o=>JSON.parse(JSON.stringify(o));
  const validEmail=s=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s).trim());
@@ -179,11 +180,11 @@
   $('totals').innerHTML='<div>Subtotal '+esc(A.money(t.subtotal))+' · Descuento '+esc(A.money(t.discount))+
    '</div><div>Base '+esc(A.money(t.base))+' · IVA '+esc(A.money(t.tax))+'</div><strong>Total '+esc(A.money(t.total))+'</strong>';
   const p=A.payments(current.data,t.total);
-  if(!current.data.items.every(i=>A.number(i.precio)>0)){
+  if(current.data.pdfExterno?!A.number(current.data.importeExterno):!current.data.items.every(i=>A.number(i.precio)>0)){
    $('payment-totals').innerHTML='<span class="muted">Pendiente de valorar en oficina.</span>';
   }else $('payment-totals').innerHTML='<div>Cobrado '+esc(A.money(p.paid))+' · '+esc(p.status)+'</div><strong>Pendiente '+esc(A.money(p.balance))+'</strong>';
   $('payment-list').innerHTML=(current.data.pagos||[]).map((v,n)=>'<div class="payment-row"><div><strong>'+esc(v.tipo)+'</strong> · '+esc(A.date(v.fecha))+' · '+esc(A.money(v.importe))+
-   '<div class="muted">'+esc(v.metodo)+' '+esc(v.nota||'')+'</div></div><button class="danger" type="button" data-payment-remove="'+n+'">Quitar</button></div>').join('');
+   '<div class="muted">'+esc(v.metodo)+' '+esc(v.nota||'')+'</div></div><div class="actions"><button class="secondary" type="button" data-payment-edit="'+n+'">Editar</button><button class="danger" type="button" data-payment-remove="'+n+'">Quitar</button></div></div>').join('');
  }
  function renderEditor(){
   if(!current)return;
@@ -226,7 +227,7 @@
   const q=$('search').value.toLowerCase().trim(),f=$('filter').value,pf=$('payment-filter').value;
   const counts={};for(const r of records)counts[r.data.estado]=(counts[r.data.estado]||0)+1;
   $('stats').innerHTML=[['Por valorar',counts.pendiente_valorar||0],['Pendiente de enviar',counts.pendiente_envio||0],['Esperando respuesta',(counts.pendiente_respuesta||0)+(counts.enviado||0)],
-   ['Aceptados',counts.aceptado||0],['Sin respuesta',counts.sin_respuesta||0],['Rechazados',counts.rechazado||0]]
+   ['Aceptados',counts.aceptado||0],['Finalizados',counts.finalizado||0],['Sin respuesta',counts.sin_respuesta||0],['Rechazados',counts.rechazado||0]]
    .map(([l,n])=>'<div class="stat"><b>'+n+'</b>'+esc(l)+'</div>').join('');
   const filtered=records.filter(r=>{
    const d=r.data,match=[r.ref,d.cliente,d.nifCliente,d.telefono,d.direccion,d.email].join(' ').toLowerCase().includes(q);
@@ -237,7 +238,7 @@
    return match&&stateMatch&&paymentMatch;
   });
   $('records').innerHTML=filtered.length?filtered.map(r=>{
-   const d=r.data,late=d.seguimiento&&d.seguimiento<A.today()&&!['aceptado','rechazado'].includes(d.estado);
+   const d=r.data,late=d.seguimiento&&d.seguimiento<A.today()&&!['aceptado','finalizado','rechazado'].includes(d.estado);
    return '<article class="card record"><div><span class="badge '+esc(d.estado)+'">'+esc(A.states[d.estado]||d.estado)+'</span>'+
     '<h3>'+esc(d.cliente)+'</h3><div class="muted">'+esc(r.ref)+' · '+esc(d.telefono)+'</div>'+
     (d.fechaEnvio?'<div class="muted">Enviado: '+esc(A.date(d.fechaEnvio))+'</div>':'')+
@@ -260,6 +261,7 @@
   current=clone(r);resumeStage='';stage=['pendiente_valorar','borrador'].includes(r.data.estado)?'office':r.data.estado==='pendiente_envio'?'office':'follow';savedFingerprint=fingerprint();persist();renderEditor();switchTab('editor');
  }
  async function saveReport(){
+  A.applyPaymentState(current.data);
   const err=A.validate(current.data,false);if(err)throw Error(err);
   if(mailPrefs.oficina||mailPrefs.comercial){
    current.data.empresa={...(current.data.empresa||company),
@@ -283,7 +285,8 @@
  async function run(fn){
   if(busy)return;busy=true;
   try{await fn()}catch(e){
-   if($('email-dialog').open)$('email-info').textContent=message(e);
+   if($('payment-dialog').open)$('payment-error').textContent=message(e);
+   else if($('email-dialog').open)$('email-info').textContent=message(e);
    else toast(message(e));
   }finally{busy=false}
  }
@@ -613,7 +616,7 @@
   }catch{}
  }
  async function init(){
-  $('estado').innerHTML=Object.entries(A.states).map(([v,l])=>'<option value="'+v+'"'+(['pendiente_respuesta','aceptado','rechazado','sin_respuesta','pendiente_envio','pendiente_valorar','borrador','enviado'].includes(v)?'':' hidden')+'>'+esc(l)+'</option>').join('');
+  $('estado').innerHTML=Object.entries(A.states).map(([v,l])=>'<option value="'+v+'"'+(['pendiente_respuesta','aceptado','finalizado','rechazado','sin_respuesta','pendiente_envio','pendiente_valorar','borrador','enviado'].includes(v)?'':' hidden')+'>'+esc(l)+'</option>').join('');
   $('filter').innerHTML+Object.entries(A.states).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join('');
   if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
   if(!cloud){
@@ -697,29 +700,45 @@
   const del=e.target.closest('[data-delete]');if(del){run(()=>deleteReport(del.dataset.delete));return}
   const b=e.target.closest('[data-open]');if(b)openRecord(b.dataset.open);
  };
- $('add-payment').onclick=()=>{
+ function openPayment(index=null){
   const err=A.validate(current.data,true);if(err){toast(err);return}
   if(current.data.pdfExterno&&!A.number(current.data.importeExterno)){toast('Indica primero el importe total del PDF.');return}
-  const balance=A.payments(current.data).balance;if(balance<=0){toast('No queda importe pendiente.');return}
-  $('payment-date').value=A.today();$('payment-amount').value='';$('payment-note').value='';
+  const previous=index===null?null:current.data.pagos?.[index];
+  if(index!==null&&!previous)return;
+  const balance=A.payments(current.data).balance+(previous?.importe||0);
+  if(balance<=0){toast('No queda importe pendiente.');return}
+  editingPayment=index;
+  $('payment-error').textContent='';
+  $('payment-title').textContent=previous?'Editar cobro':'Registrar cobro';
+  $('payment-date').value=previous?.fecha||A.today();
+  $('payment-amount').value=previous?Number(previous.importe).toFixed(2).replace('.',','):'';
+  $('payment-type').value=previous?.tipo||'Señal';
+  $('payment-method').value=previous?.metodo||'Transferencia';
+  $('payment-note').value=previous?.nota||'';
   $('payment-dialog').showModal();
- };
+ }
+ $('add-payment').onclick=()=>openPayment();
  $('payment-close').onclick=()=>$('payment-dialog').close();
  $('payment-save').onclick=()=>run(async()=>{
-  const amount=A.number($('payment-amount').value),date=$('payment-date').value;
-  if(amount<=0||!date||amount>A.payments(current.data).balance)throw Error('Indica una fecha y un importe que no supere el saldo pendiente.');
+  const amount=A.parseAmount($('payment-amount').value),date=$('payment-date').value;
+  if(amount===null||amount<=0||!date){$('payment-error').textContent='Indica una fecha y un importe válido, por ejemplo 125,50 o 125.50.';return}
+  const old=editingPayment===null?0:Number(current.data.pagos?.[editingPayment]?.importe||0);
+  if(A.round(amount)>A.round(A.payments(current.data).balance+old)){$('payment-error').textContent='El cobro supera el saldo pendiente.';return}
   const before=clone(current);current.data.pagos=current.data.pagos||[];
-  current.data.pagos.push({tipo:$('payment-type').value,fecha:date,importe:A.round(amount),metodo:$('payment-method').value,nota:$('payment-note').value.trim()});
-  try{persist();await saveReport()}catch(e){current=before;persist();renderEditor();throw e}
-  $('payment-dialog').close();toast('Cobro guardado.');
+  const payment={tipo:$('payment-type').value,fecha:date,importe:amount,metodo:$('payment-method').value,nota:$('payment-note').value.trim()};
+  if(editingPayment===null)current.data.pagos.push(payment);else current.data.pagos[editingPayment]=payment;
+  try{A.applyPaymentState(current.data);persist();await saveReport()}catch(e){current=before;persist();renderEditor();throw e}
+  $('payment-dialog').close();toast('Cobro guardado · '+A.states[current.data.estado]+'.');
  });
  $('payment-list').onclick=e=>{
+  const edit=e.target.closest('[data-payment-edit]');
+  if(edit){openPayment(Number(edit.dataset.paymentEdit));return}
   const b=e.target.closest('[data-payment-remove]');if(!b)return;
   run(async()=>{
    if(!confirm('¿Quitar este cobro del presupuesto?'))return;
    const before=clone(current);current.data.pagos.splice(Number(b.dataset.paymentRemove),1);
-   try{persist();await saveReport()}catch(e){current=before;persist();renderEditor();throw e}
-   toast('Cobro eliminado.');
+   try{A.applyPaymentState(current.data);persist();await saveReport()}catch(e){current=before;persist();renderEditor();throw e}
+   toast('Cobro eliminado · '+A.states[current.data.estado]+'.');
   });
  };
  function fileBase64(file){

@@ -1,6 +1,6 @@
 (() => {
  const units={mm:1,cm:10,m:1000};
- const states={borrador:'Borrador',pendiente_valorar:'Pendiente de valorar en oficina',pendiente_envio:'Pendiente de enviar',enviado:'Enviado',pendiente_respuesta:'Enviado · pendiente de respuesta',aceptado:'Aceptado',rechazado:'Rechazado',sin_respuesta:'Sin respuesta'};
+ const states={borrador:'Borrador',pendiente_valorar:'Pendiente de valorar en oficina',pendiente_envio:'Pendiente de enviar',enviado:'Enviado',pendiente_respuesta:'Enviado · pendiente de respuesta',aceptado:'Aceptado',finalizado:'Finalizado',rechazado:'Rechazado',sin_respuesta:'Sin respuesta'};
  const types={ventana:'Ventana',puerta:'Puerta',balcon:'Balcón',cerramiento:'Cerramiento',mampara:'Mampara',cristal:'Cristal',mosquitera:'Mosquitera',otro:'Otro'};
  const openings={
   ventana:['Oscilobatiente','Abatible','Corredera','Fija','Proyectante','Pivotante','Plegable','Otra'],
@@ -18,6 +18,12 @@
  const ref=()=> 'AL-'+today().replaceAll('-','')+'-'+id().slice(0,8).toUpperCase();
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const number=n=>Number.isFinite(Number(n))?Number(n):0;
+ function parseAmount(value){
+  const s=String(value??'').trim();
+  if(!/^\d+(?:[.,]\d{1,2})?$/.test(s))return null;
+  const n=Number(s.replace(',','.'));
+  return Number.isFinite(n)&&n<=1000000000?Math.round((n+Number.EPSILON)*100)/100:null;
+ }
  const round=n=>Math.round((n+Number.EPSILON)*100)/100;
  const dim=(mm,unit)=>String(Math.round(number(mm)/units[unit]*1000)/1000);
  const money=n=>new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR'}).format(number(n)).replace(/\u00a0/g,' ');
@@ -59,6 +65,19 @@
   const balance=round(total-paid);
   return {paid,balance,status:paid<=0?'Sin cobros':balance<=0?'Pagado':'Pago parcial'};
  }
+ function applyPaymentState(d){
+  const p=payments(d), total=totals(d).total;
+  if(total>0&&p.paid>0&&p.balance>=0){
+   if(!d.estadoAntesCobro&& !['aceptado','finalizado'].includes(d.estado))d.estadoAntesCobro=d.estado;
+   d.estado=p.balance===0?'finalizado':'aceptado';
+  }else if(p.paid===0&&d.estadoAntesCobro){
+   if(['aceptado','finalizado'].includes(d.estado))d.estado=d.estadoAntesCobro;
+   delete d.estadoAntesCobro;
+  }else if(p.paid===0&&d.estado==='finalizado'){
+   d.estado='aceptado';
+  }
+  return d.estado;
+ }
  function validate(d,quote=false){
   if(!d.cliente.trim()||!d.telefono.trim()||!d.direccion.trim())return 'Completa el cliente, el teléfono y la dirección.';
   if(!d.fecha)return 'Indica la fecha de medición.';
@@ -78,11 +97,12 @@
    if((i.paneles||[]).some(p=>(number(p.ancho)>0)!==(number(p.alto)>0)))return prefix+'completa ancho y alto de cada hoja indicada.';
    if(quote&&!d.pdfExterno&&number(i.precio)<=0)return prefix+'introduce un precio para generar el presupuesto.';
   }
-  if(['enviado','pendiente_respuesta','aceptado','rechazado','sin_respuesta'].includes(d.estado)&&!d.fechaEnvio)return 'Indica la fecha de envío para ese estado.';
+  if(['enviado','pendiente_respuesta','rechazado','sin_respuesta'].includes(d.estado)&&!d.fechaEnvio)return 'Indica la fecha de envío para ese estado.';
+  if(d.estado==='finalizado'&&(payments(d).paid<=0||payments(d).balance!==0))return 'Para finalizar, el presupuesto debe estar pagado por completo.';
   if((d.pagos||[]).some(p=>number(p.importe)<=0||!p.fecha))return 'Revisa los cobros registrados.';
   if(payments(d).balance<0)return 'Los cobros superan el total del presupuesto. Revisa precios o cobros.';
   if(number(d.iva)<0||number(d.iva)>100||number(d.descuento)<0||number(d.descuento)>100)return 'Revisa el IVA y el descuento.';
   return '';
  }
- window.ALU={units,states,types,openings,glass,layouts,today,id,ref,esc,number,round,dim,money,date,item,draft,panelCount,totals,payments,validate};
+ window.ALU={units,states,types,openings,glass,layouts,today,id,ref,esc,number,round,dim,money,date,item,draft,panelCount,totals,payments,parseAmount,applyPaymentState,validate};
 })();

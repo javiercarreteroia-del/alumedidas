@@ -85,3 +85,5 @@ dialog::backdrop{background:#101518aa}
 .install-panel ol{padding-left:1.5rem;line-height:1.55}
 .install-panel .actions{margin:12px 0}
 #install-manual{border-top:1px solid #455357;margin-top:14px;padding-top:4px}
+
+.badge.finalizado{background:#244a38;color:#b4f5c8}
