@@ -378,6 +378,7 @@
    if(check!==mailCheck||!$('email-dialog').open)return;
    if(status?.version!==16)throw Error('Actualiza la función alu-enviar-pdf a V16 en Supabase.');
    mailPrefs={oficina:status.oficina||'',comercial:status.comercial||''};
+   if(emailKind==='measure'&&!$('email-to').value.trim())$('email-to').value=mailPrefs.oficina||company.email||'';
    if(!status.listo){
     $('email-info').textContent='Conecta tu Gmail en Mi correo para enviar con tu cuenta.';
     $('email-account').hidden=false;return;
@@ -395,6 +396,7 @@
  function openEmail(kind='quote'){
   emailKind=kind;
   const err=A.validate(current.data,kind==='quote');if(err)throw Error(err);
+  shareFile=null;shareGeneration++;
   $('email-title').textContent=kind==='quote'?'Enviar presupuesto al cliente':'Enviar parte sin valorar a oficina';
   $('email-label').textContent=kind==='quote'?'Correo del cliente *':'Correo de la oficina *';
   $('email-to').value=(kind==='quote'?current.data.email:(mailPrefs.oficina||company.email||''))||'';
@@ -411,18 +413,58 @@
   $('send-direct').hidden=!auto;
   $('email-subject').readOnly=false;$('email-body').readOnly=false;
   $('manual-mail').open=!auto;
-  $('share-mail-pdf').hidden=!navigator.share||!navigator.canShare;
-  // El estado del servidor se muestra al abrir el diálogo y al revisar la conexión.
-  if(!auto)$('email-info').textContent='Descarga el PDF y adjúntalo desde tu correo.';
+  const sharing=!!navigator.share&&!!navigator.canShare;
+  $('share-mail-pdf').disabled=false;
+  $('share-help').textContent='Elige Gmail en el menú del móvil y comprueba el destinatario antes de enviar.';
+  $('share-mail-pdf').hidden=!sharing;
+  $('share-help').hidden=!sharing;
+  // El navegador necesita conservar el toque del usuario para abrir el menú.
+  // El PDF de medición se genera localmente antes de llamar a navigator.share.
+  if(emailKind==='measure')shareFile=makeLocalFile('measure');
+  else if(current.data.pdfExterno){
+   const generation=shareGeneration;
+   $('share-mail-pdf').disabled=true;
+   void storedPdf(clone(current),'quote').then(b64=>{
+    if(generation!==shareGeneration)return;
+    shareFile=fileFromBase64(b64,recordFilename(current,'quote'));
+    $('share-mail-pdf').disabled=false;
+   }).catch(()=>{
+    if(generation!==shareGeneration)return;
+    $('share-mail-pdf').disabled=true;
+    $('share-help').hidden=false;
+    $('share-help').textContent='No se pudo preparar el presupuesto adjunto. Usa Descargar PDF o revisa la conexión.';
+   });
+  }else shareFile=makeLocalFile('quote');
+  if(shareFile)$('share-mail-pdf').disabled=false;
+  if(!auto)$('email-info').textContent='Puedes compartir o descargar el PDF.';
  }
- $('email-to').addEventListener('input',updateEmailMode);
- $('share-mail-pdf').onclick=()=>run(async()=>{
-  if(emailKind==='measure'){await shareMeasurement();return}
-  const r=await prepareEmail(),b64=await storedPdf(r,'quote');
-  const file=new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],recordFilename(r,'quote'),{type:'application/pdf'});
-  if(!navigator.canShare?.({files:[file]}))throw Error('Este navegador no permite compartir archivos.');
-  try{await navigator.share({files:[file],title:'Presupuesto '+r.ref})}catch(e){if(e.name!=='AbortError')throw e}
- });
+ let shareFile=null,shareGeneration=0;
+ function fileFromBase64(b64,name){
+  return new File([Uint8Array.from(atob(b64),c=>c.charCodeAt(0))],name,{type:'application/pdf'});
+ }
+ function makeLocalFile(kind){
+  const err=A.validate(current.data,kind==='quote');if(err)throw Error(err);
+  const blob=window.ALU_PDF.make(current,kind).output('blob');
+  return new File([blob],recordFilename(current,kind),{type:'application/pdf'});
+ }
+ $('share-mail-pdf').onclick=()=>{
+  try{
+   if(!shareFile)throw Error('El PDF todavía no está preparado.');
+   if(!navigator.canShare?.({files:[shareFile]}))throw Error('Este navegador no permite compartir archivos. Pulsa Descargar PDF.');
+   // Sin esperas de red antes de compartir.
+   const result=navigator.share({files:[shareFile],title:$('email-subject').value,text:$('email-body').value});
+   Promise.resolve(result).catch(e=>{if(e.name!=='AbortError')$('email-info').textContent='No se pudo abrir el menú. Pulsa Descargar PDF.'});
+  }catch(e){$('email-info').textContent=message(e)}
+ };
+ $('download-visible').onclick=()=>{
+  try{
+   if(!shareFile)throw Error('El PDF todavía no está preparado.');
+   const url=URL.createObjectURL(shareFile),a=document.createElement('a');
+   a.href=url;a.download=shareFile.name;document.body.appendChild(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),60000);
+   $('email-info').textContent='PDF descargado. Puedes adjuntarlo desde tu correo.';
+  }catch(e){$('email-info').textContent=message(e)}
+ };
  async function prepareEmail(){
   const email=$('email-to').value.trim().toLowerCase();
   if(!validEmail(email))throw Error('Indica un correo de destino válido.');
@@ -733,7 +775,7 @@
  $('close-email').onclick=()=>$('email-dialog').close();
  $('send-direct').onclick=()=>run(directEmail);
  $('email-retry').onclick=()=>void checkMail();
- $('email-dialog').addEventListener('close',()=>{++mailCheck});
+ $('email-dialog').addEventListener('close',()=>{++mailCheck;++shareGeneration;shareFile=null});
  $('download-pdf').onclick=()=>run(async()=>{const r=await prepareEmail();await downloadRecord(r,emailKind);toast('PDF descargado. Adjunta el archivo al correo.')});
  $('open-mail').onclick=()=>run(async()=>{
   const r=await prepareEmail();const subject=(emailKind==='quote'?'Presupuesto ':'Parte de medición ')+r.ref;

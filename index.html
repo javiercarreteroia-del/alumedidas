@@ -184,7 +184,7 @@
   </section>
   <section id="team" class="page" hidden><h1>Equipo</h1><div class="card"><p>Las solicitudes nuevas aparecen aquí después de confirmar el correo. Autoriza o deniega el acceso desde esta lista.</p><div class="actions"><button id="refresh-team" class="secondary">Actualizar</button><button id="share-app" class="secondary">Compartir enlace</button></div><p id="team-mail-status" class="muted"></p><div id="team-list"></div></div></section>
  </main>
- <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v18.0</span><button id="install" class="secondary" type="button" hidden>Opciones de instalación</button></footer>
+ <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v19.0</span><button id="install" class="secondary" type="button" hidden>Opciones de instalación</button></footer>
 </div>
 <dialog id="preview-dialog">
  <h2>Presupuesto adjunto</h2>
@@ -202,6 +202,11 @@
  <label>Mensaje<textarea id="email-body" rows="5" maxlength="2000"></textarea></label>
  <p id="email-info" class="muted" role="status"></p>
  <div class="actions">
+  <button id="share-mail-pdf" class="secondary" type="button" hidden>Adjuntar PDF y abrir otra app</button>
+  <button id="download-visible" class="secondary" type="button">Descargar PDF</button>
+ </div>
+ <p id="share-help" class="muted" hidden>Elige Gmail en el menú del móvil y comprueba el destinatario antes de enviar.</p>
+ <div class="actions">
   <button id="send-direct" type="button" hidden>Enviar con PDF</button>
   <button id="email-retry" type="button" class="secondary" hidden>Revisar conexión</button>
   <button id="email-account" type="button" class="secondary" hidden>Configurar Mi correo</button>
@@ -210,7 +215,6 @@
  </div>
  <details id="manual-mail"><summary>Correo manual y PDF</summary>
   <div class="actions">
-   <button id="share-mail-pdf" class="secondary" type="button" hidden>Compartir PDF con Gmail u otra app</button>
    <button id="download-pdf" class="secondary">Descargar PDF</button>
    <button id="open-mail" class="secondary">Abrir correo</button>
    <button id="mark-sent" class="secondary">Confirmar envío manual</button>
