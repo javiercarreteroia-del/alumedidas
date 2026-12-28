@@ -5,7 +5,8 @@
    (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
  const android=/Android/i.test(navigator.userAgent);
  const embedded=['whatsapp','instagram','fban','fbav','messenger','; wv)'].some(x=>navigator.userAgent.toLowerCase().includes(x));
- const standalone=()=>window.matchMedia('(display-mode: standalone)').matches || navigator.standalone===true;
+ const modes=['(display-mode: standalone)','(display-mode: fullscreen)','(display-mode: window-controls-overlay)'];
+ const standalone=()=>modes.some(m=>window.matchMedia(m).matches) || navigator.standalone===true;
  const el=id=>document.getElementById(id);
  function refresh(){
   if(!el('install'))return;
@@ -60,5 +61,7 @@
    el('install-status').textContent='Enlace copiado. Pégalo en Chrome o Safari.';
   }catch{window.prompt('Copia este enlace y ábrelo en el navegador',url);}
  });
+ window.addEventListener('pageshow',refresh);
+ modes.forEach(m=>{const q=window.matchMedia(m);if(q.addEventListener)q.addEventListener('change',refresh);});
  refresh();
 })();
