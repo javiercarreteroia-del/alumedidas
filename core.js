@@ -19,8 +19,8 @@
  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
  const number=n=>Number.isFinite(Number(n))?Number(n):0;
  function parseAmount(value){
-  const s=String(value??'').trim();
-  if(!/^\d+(?:[.,]\d{1,2})?$/.test(s))return null;
+  const s=String(value??'').trim().replace(/\./g,',');
+  if(!/^(?:\d+(?:,\d{0,2})?|,\d{1,2})$/.test(s))return null;
   const n=Number(s.replace(',','.'));
   return Number.isFinite(n)&&n<=1000000000?Math.round((n+Number.EPSILON)*100)/100:null;
  }
@@ -65,9 +65,22 @@
   const balance=round(total-paid);
   return {paid,balance,status:paid<=0?'Sin cobros':balance<=0?'Pagado':'Pago parcial'};
  }
+ function paymentSummary(d){
+  const total=totals(d).total,known=d.pdfExterno?number(d.importeExterno)>0:d.items.length>0&&d.items.every(i=>number(i.precio)>0);
+  const p=payments(d,total);
+  return {known,total,initial:number(d.capitalInicial)>0?number(d.capitalInicial):known?total:null,paid:p.paid,balance:known?p.balance:null};
+ }
+ function paymentDate(s){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(String(s||'')))return date(s);
+  const [y,m,d]=s.split('-').map(Number),day=new Date(y,m-1,d);
+  if(day.getFullYear()!==y||day.getMonth()!==m-1||day.getDate()!==d)return date(s);
+  const weekday=new Intl.DateTimeFormat('es-ES',{weekday:'long'}).format(day);
+  return weekday.charAt(0).toUpperCase()+weekday.slice(1)+' '+date(s);
+ }
  function applyPaymentState(d){
   const p=payments(d), total=totals(d).total;
   if(total>0&&p.paid>0&&p.balance>=0){
+   if(!(number(d.capitalInicial)>0))d.capitalInicial=total;
    if(!d.estadoAntesCobro&& !['aceptado','finalizado'].includes(d.estado))d.estadoAntesCobro=d.estado;
    d.estado=p.balance===0?'finalizado':'aceptado';
   }else if(p.paid===0&&d.estadoAntesCobro){
@@ -104,5 +117,5 @@
   if(number(d.iva)<0||number(d.iva)>100||number(d.descuento)<0||number(d.descuento)>100)return 'Revisa el IVA y el descuento.';
   return '';
  }
- window.ALU={units,states,types,openings,glass,layouts,today,id,ref,esc,number,round,dim,money,date,item,draft,panelCount,totals,payments,parseAmount,applyPaymentState,validate};
+ window.ALU={units,states,types,openings,glass,layouts,today,id,ref,esc,number,round,dim,money,date,item,draft,panelCount,totals,payments,paymentSummary,paymentDate,parseAmount,applyPaymentState,validate};
 })();

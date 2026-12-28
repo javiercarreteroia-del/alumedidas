@@ -179,12 +179,17 @@
   t.lines.forEach((l,n)=>{let el=$('line-'+n);if(el)el.textContent='Superficie de cálculo por elemento: '+l.area.toFixed(3).replace('.',',')+' m² · Importe: '+A.money(l.total)});
   $('totals').innerHTML='<div>Subtotal '+esc(A.money(t.subtotal))+' · Descuento '+esc(A.money(t.discount))+
    '</div><div>Base '+esc(A.money(t.base))+' · IVA '+esc(A.money(t.tax))+'</div><strong>Total '+esc(A.money(t.total))+'</strong>';
-  const p=A.payments(current.data,t.total);
-  if(current.data.pdfExterno?!A.number(current.data.importeExterno):!current.data.items.every(i=>A.number(i.precio)>0)){
-   $('payment-totals').innerHTML='<span class="muted">Pendiente de valorar en oficina.</span>';
-  }else $('payment-totals').innerHTML='<div>Cobrado '+esc(A.money(p.paid))+' · '+esc(p.status)+'</div><strong>Pendiente '+esc(A.money(p.balance))+'</strong>';
-  $('payment-list').innerHTML=(current.data.pagos||[]).map((v,n)=>'<div class="payment-row"><div><strong>'+esc(v.tipo)+'</strong> · '+esc(A.date(v.fecha))+' · '+esc(A.money(v.importe))+
-   '<div class="muted">'+esc(v.metodo)+' '+esc(v.nota||'')+'</div></div><div class="actions"><button class="secondary" type="button" data-payment-edit="'+n+'">Editar</button><button class="danger" type="button" data-payment-remove="'+n+'">Quitar</button></div></div>').join('');
+  const p=A.paymentSummary(current.data);
+  const moneyOrDash=n=>n===null?'Sin valorar':esc(A.money(n));
+  $('payment-totals').innerHTML='<div class="payment-summary-grid">'+
+   '<div><span>Capital inicial</span><strong>'+moneyOrDash(p.initial)+'</strong></div>'+
+   '<div><span>Presupuesto total con IVA</span><strong>'+moneyOrDash(p.known?p.total:null)+'</strong></div>'+
+   '<div><span>Total pagado</span><strong>'+esc(A.money(p.paid))+'</strong></div>'+
+   '<div class="payment-balance"><span>Queda por pagar</span><strong>'+moneyOrDash(p.balance)+'</strong></div></div>';
+  const entries=(current.data.pagos||[]).map((v,n)=>({v,n})).sort((a,b)=>String(b.v.fecha).localeCompare(String(a.v.fecha))||b.n-a.n);
+  $('payment-list').innerHTML=entries.length?entries.map(({v,n})=>'<div class="payment-row"><div><strong>'+esc(A.money(v.importe))+'</strong> · '+esc(v.tipo)+
+   '<div class="muted">'+esc(A.paymentDate(v.fecha))+' · '+esc(v.metodo)+(v.referencia?' · Ref. '+esc(v.referencia):'')+(v.nota?' · '+esc(v.nota):'')+'</div></div><div class="actions"><button class="secondary" type="button" data-payment-edit="'+n+'">Editar</button><button class="danger" type="button" data-payment-remove="'+n+'">Quitar</button></div></div>').join(''):
+   '<p class="muted">Todavía no hay pagos registrados.</p>';
  }
  function renderEditor(){
   if(!current)return;
@@ -197,8 +202,8 @@
   $('remove-external').hidden=!d.pdfExterno;$('view-external').hidden=!d.pdfExterno;
   $('editor').dataset.external=d.pdfExterno?'true':'false';
   $('follow-card').hidden=stage!=='follow';
-  $('payments-card').hidden=stage!=='follow';
-  $('external-total-follow').hidden=!d.pdfExterno;
+  $('payments-card').hidden=stage==='measure';
+  $('external-total-follow').hidden=!d.pdfExterno||stage!=='follow';
   $('edit-measures').hidden=stage==='measure';
   $('save-follow').hidden=stage!=='follow';
   $('back-list').hidden=stage==='measure'&&!current.revision;
@@ -714,10 +719,15 @@
   $('payment-amount').value=previous?Number(previous.importe).toFixed(2).replace('.',','):'';
   $('payment-type').value=previous?.tipo||'Señal';
   $('payment-method').value=previous?.metodo||'Transferencia';
+  $('payment-reference').value=previous?.referencia||'';
   $('payment-note').value=previous?.nota||'';
   $('payment-dialog').showModal();
  }
  $('add-payment').onclick=()=>openPayment();
+ $('payment-amount').addEventListener('input',e=>{
+  const el=e.target;
+  if(el.value.includes('.'))el.value=el.value.replace(/\./g,',');
+ });
  $('payment-close').onclick=()=>$('payment-dialog').close();
  $('payment-save').onclick=()=>run(async()=>{
   const amount=A.parseAmount($('payment-amount').value),date=$('payment-date').value;
@@ -725,10 +735,10 @@
   const old=editingPayment===null?0:Number(current.data.pagos?.[editingPayment]?.importe||0);
   if(A.round(amount)>A.round(A.payments(current.data).balance+old)){$('payment-error').textContent='El cobro supera el saldo pendiente.';return}
   const before=clone(current);current.data.pagos=current.data.pagos||[];
-  const payment={tipo:$('payment-type').value,fecha:date,importe:amount,metodo:$('payment-method').value,nota:$('payment-note').value.trim()};
+  const payment={tipo:$('payment-type').value,fecha:date,importe:amount,metodo:$('payment-method').value,referencia:$('payment-reference').value.trim(),nota:$('payment-note').value.trim()};
   if(editingPayment===null)current.data.pagos.push(payment);else current.data.pagos[editingPayment]=payment;
   try{A.applyPaymentState(current.data);persist();await saveReport()}catch(e){current=before;persist();renderEditor();throw e}
-  $('payment-dialog').close();toast('Cobro guardado · '+A.states[current.data.estado]+'.');
+  $('payment-dialog').close();stage='follow';renderEditor();toast('Cobro guardado · '+A.states[current.data.estado]+'.');
  });
  $('payment-list').onclick=e=>{
   const edit=e.target.closest('[data-payment-edit]');

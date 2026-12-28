@@ -101,6 +101,7 @@
     <label id="external-total-follow" hidden>Importe total del presupuesto adjunto con IVA (€)<input data-field="importeExterno" type="number" min="0" step="0.01"></label>
     <p class="muted">Al guardar un cobro, el presupuesto pasa a Aceptado. Al completar el total pasa a Finalizado.</p>
     <div id="payment-totals" class="totals"></div>
+    <h3 class="payment-history-title">Historial de pagos</h3>
     <div id="payment-list"></div>
     <button id="add-payment" class="secondary" type="button">+ Registrar cobro</button>
    </div>
@@ -184,7 +185,7 @@
   </section>
   <section id="team" class="page" hidden><h1>Equipo</h1><div class="card"><p>Las solicitudes nuevas aparecen aquí después de confirmar el correo. Autoriza o deniega el acceso desde esta lista.</p><div class="actions"><button id="refresh-team" class="secondary">Actualizar</button><button id="share-app" class="secondary">Compartir enlace</button></div><p id="team-mail-status" class="muted"></p><div id="team-list"></div></div></section>
  </main>
- <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v20.0</span><button id="install" class="secondary" type="button" hidden>Opciones de instalación</button></footer>
+ <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v21.0</span><button id="install" class="secondary" type="button" hidden>Opciones de instalación</button></footer>
 </div>
 <dialog id="preview-dialog">
  <h2>Presupuesto adjunto</h2>
@@ -229,7 +230,8 @@
   <label>Fecha<input id="payment-date" type="date"></label>
   <label>Importe (€)<input id="payment-amount" type="text" inputmode="decimal" placeholder="Ej. 125,50" autocomplete="off"></label>
   <label>Forma de pago<select id="payment-method"><option>Transferencia</option><option>Efectivo</option><option>Tarjeta</option><option>Bizum</option><option>Otro</option></select></label>
-  <label class="wide">Referencia / nota<input id="payment-note" maxlength="160"></label>
+  <label class="wide">Referencia (opcional)<input id="payment-reference" maxlength="160"></label>
+  <label class="wide">Nota (opcional)<input id="payment-note" maxlength="160"></label>
  </div>
  <p id="payment-error" class="error" role="status"></p>
  <div class="actions"><button id="payment-save" type="button">Guardar cobro</button><button id="payment-close" class="secondary" type="button">Cancelar</button></div>
