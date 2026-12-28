@@ -9,12 +9,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="styles.css">
 <title>AluMedidas</title>
-<script>
-window.aluInstallPrompt=null;
-window.addEventListener('beforeinstallprompt',function(e){
- e.preventDefault();window.aluInstallPrompt=e;
-});
-</script>
+
 </head>
 <body>
 <header class="top">
@@ -25,7 +20,7 @@ window.addEventListener('beforeinstallprompt',function(e){
  <h2 id="install-title">Instalar AluMedidas</h2>
  <p id="install-status" role="status">Instala AluMedidas en la pantalla de inicio o sigue usando la web.</p>
  <div class="actions">
-  <button id="install-now" type="button">Instalar app</button>
+  <button id="install-now" type="button" hidden>Confirmar instalación</button>
   <button id="install-continue" class="secondary" type="button">Seguir usando la web</button>
  </div>
  <div id="install-manual">
@@ -189,7 +184,7 @@ window.addEventListener('beforeinstallprompt',function(e){
   </section>
   <section id="team" class="page" hidden><h1>Equipo</h1><div class="card"><p>Las solicitudes nuevas aparecen aquí después de confirmar el correo. Autoriza o deniega el acceso desde esta lista.</p><div class="actions"><button id="refresh-team" class="secondary">Actualizar</button><button id="share-app" class="secondary">Compartir enlace</button></div><p id="team-mail-status" class="muted"></p><div id="team-list"></div></div></section>
  </main>
- <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v16.0</span></footer>
+ <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v17.0</span></footer>
 </div>
 <dialog id="preview-dialog">
  <h2>Presupuesto adjunto</h2>
@@ -235,6 +230,7 @@ window.addEventListener('beforeinstallprompt',function(e){
  <div class="actions"><button id="payment-save" type="button">Guardar cobro</button><button id="payment-close" class="secondary" type="button">Cancelar</button></div>
 </dialog>
 <div id="toast" role="status" aria-live="polite" hidden></div>
+<script src="install.js"></script>
 <script src="config.js"></script><script src="supabase.js"></script><script src="jspdf.umd.min.js"></script>
 <script src="core.js"></script><script src="pdf.js"></script><script src="app.js"></script>
 </body>
