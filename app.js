@@ -182,8 +182,7 @@
   const p=A.paymentSummary(current.data);
   const moneyOrDash=n=>n===null?'Sin valorar':esc(A.money(n));
   $('payment-totals').innerHTML='<div class="payment-summary-grid">'+
-   '<div><span>Capital inicial</span><strong>'+moneyOrDash(p.initial)+'</strong></div>'+
-   '<div><span>Presupuesto total con IVA</span><strong>'+moneyOrDash(p.known?p.total:null)+'</strong></div>'+
+   '<div><span>Total del presupuesto</span><strong>'+moneyOrDash(p.known?p.total:null)+'</strong></div>'+
    '<div><span>Total pagado</span><strong>'+esc(A.money(p.paid))+'</strong></div>'+
    '<div class="payment-balance"><span>Queda por pagar</span><strong>'+moneyOrDash(p.balance)+'</strong></div></div>';
   const entries=(current.data.pagos||[]).map((v,n)=>({v,n})).sort((a,b)=>String(b.v.fecha).localeCompare(String(a.v.fecha))||b.n-a.n);
@@ -623,7 +622,7 @@
  async function init(){
   $('estado').innerHTML=Object.entries(A.states).map(([v,l])=>'<option value="'+v+'"'+(['pendiente_respuesta','aceptado','finalizado','rechazado','sin_respuesta','pendiente_envio','pendiente_valorar','borrador','enviado'].includes(v)?'':' hidden')+'>'+esc(l)+'</option>').join('');
   $('filter').innerHTML+Object.entries(A.states).map(([v,l])=>'<option value="'+v+'">'+esc(l)+'</option>').join('');
-  if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+
   if(!cloud){
    catalog=read('alumedidas-demo-catalog',[]);
    company={...company,...read('alumedidas-demo-company',{})};role='local';$('shell').hidden=false;$('auth').hidden=true;
@@ -864,5 +863,9 @@
   if(!role){const {data}=await db.rpc('alu_mi_acceso');if(data?.estado==='aprobado')await enter(user)}
   else if(role==='admin')await loadTeam(true);
  },30000);
+ window.addEventListener('alumedidas-before-update',e=>{
+  if(busy){e.preventDefault();return}
+  persist();
+ });
  init();
 })();

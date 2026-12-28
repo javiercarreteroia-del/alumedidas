@@ -95,3 +95,5 @@ dialog::backdrop{background:#101518aa}
 .payment-summary-grid .payment-balance{border:1px solid #6aa99c;border-radius:8px}
 .payment-history-title{margin:20px 0 8px}
 @media(max-width:480px){.payment-row{align-items:flex-start;flex-direction:column}}
+
+@media(min-width:640px){.payment-summary-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
