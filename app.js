@@ -1,8 +1,9 @@
 (() => {
  const A=window.ALU,$=id=>document.getElementById(id),esc=A.esc;
  const cfg=window.ALU_CONFIG||{},cloud=!!(cfg.supabaseUrl&&cfg.supabasePublishableKey);
- let catalog=[],db=null,user=null,role='',company={nombre:'Carpintería de aluminio',nif:'',direccion:'',telefono:'',email:'',unit:'cm'};
- let resumeStage='',current=null,records=[],tab='editor',savedFingerprint='',busy=false,toastTimer,authGeneration=0,installEvent=null,emailKind='quote',stage='measure';
+ let catalog=[],db=null,user=null,role='',company={nombre:'Carpintería de aluminio',nif:'',direccion:'',telefono:'',email:'',emailComercial:'',unit:'cm'};
+ let mailPrefs={oficina:'',comercial:''};
+ let resumeStage='',current=null,records=[],tab='editor',savedFingerprint='',busy=false,toastTimer,authGeneration=0,emailKind='quote',stage='measure';
  const clone=o=>JSON.parse(JSON.stringify(o));
  const validEmail=s=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s).trim());
  const key=()=>cloud?'alumedidas-draft-'+user?.id:'alumedidas-demo-draft';
@@ -23,6 +24,7 @@
   if(t==='editor'&&current)renderItems();
   if(t==='list')refreshList();
   if(t==='company')renderCompany();
+  if(t==='mail')void loadMyMail();
   if(t==='catalog')loadCatalog();
   if(t==='team')loadTeam();
   window.scrollTo({top:0,behavior:'smooth'});
@@ -123,6 +125,10 @@
    if(shower&&i.layout==='En U')h+=measure('Lado C',n,'ladoC',i);
    if(i.tipo!=='mosquitera'){
    h+=select('Tipo de cristal',n,'vidrio',i.vidrio,A.glass);
+   if(i.vidrio!=='Sin vidrio'){
+    h+=measure('Ancho del cristal (común)',n,'vidrioAncho',i);
+    h+=measure('Alto del cristal (común)',n,'vidrioAlto',i);
+   }
    h+=field('Composición / cámara / seguridad',n,'vidrioDetalle',i.vidrioDetalle,'text','maxlength="160" placeholder="Ej. 4/16/4 bajo emisivo"');
    h+=field('Espesor vidrio (mm)',n,'espesor',i.espesor,'text','maxlength="40" placeholder="Ej. 6 o 4/16/4"');
    }
@@ -147,14 +153,14 @@
    i.paneles.forEach((p,k)=>{
     h+='<div class="wide"><strong>Hoja '+(k+1)+'</strong></div><label>Tipo<select data-i="'+n+'" data-p="'+k+'" data-k="tipo">'+
      opts(['Por definir','Fija','Móvil','Oscilobatiente','Abatible','Corredera'],p.tipo)+'</select></label>';
-    for(const k2 of ['ancho','alto'])h+='<label>'+esc(k2)+' ('+current.data.unit+')<input type="number" min="0" step="any" data-i="'+n+'" data-p="'+k+'" data-k="'+k2+'" value="'+esc(p[k2]?A.dim(p[k2],current.data.unit):'')+'"></label>';
+    for(const k2 of ['ancho','alto',...(!['cristal','mosquitera'].includes(i.tipo)&&i.vidrio!=='Sin vidrio'?['vidrioAncho','vidrioAlto']:[])])h+='<label>'+esc(({ancho:'Ancho de hoja',alto:'Alto de hoja',vidrioAncho:'Ancho del cristal de esta hoja',vidrioAlto:'Alto del cristal de esta hoja'})[k2])+' ('+current.data.unit+')<input type="number" min="0" step="any" data-i="'+n+'" data-p="'+k+'" data-k="'+k2+'" value="'+esc(p[k2]?A.dim(p[k2],current.data.unit):'')+'"></label>';
    });
    h+='</div></details></div><p class="measure-summary muted">'+esc(A.dim(i.ancho,current.data.unit)+' × '+A.dim(i.alto,current.data.unit)+' '+current.data.unit+' · '+i.cantidad+' ud. · '+i.apertura+(i.vidrio?' · '+i.vidrio:''))+'</p><details class="office-prices" open><summary>Precios y extras</summary><div class="grid subgrid">';
    h+=select('Tarifa',n,'basePrecio',i.basePrecio,['unidad','m2']);
    h+=field(['cristal','mosquitera'].includes(i.tipo)?'Precio base (€)':'Precio base sin cristal ni mosquitera (€)',n,'precio',i.precio,'number','min="0" step="0.01" inputmode="decimal"');
    if(!['cristal','mosquitera'].includes(i.tipo)){
    h+=field('Precio cristal (€/m²), opcional',n,'vidrioPrecio',i.vidrioPrecio||'','number','min="0" step="0.01"');
-   h+=field('Superficie real de cristal (m²), opcional',n,'vidrioArea',i.vidrioArea||'','number','min="0" step="any" placeholder="Vacío = superficie del hueco"');
+   h+=field('Superficie real de cristal (m²), opcional',n,'vidrioArea',i.vidrioArea||'','number','min="0" step="any" placeholder="Vacío = medidas de cristal o hueco"');
    }
    if(i.mosTipo&&i.mosTipo!=='Sin mosquitera')h+=field('Precio por mosquitera (€)',n,'mosPrecio',i.mosPrecio||'','number','min="0" step="0.01"');
    h+=field('Extras por elemento (€)',n,'extras',i.extras,'number','min="0" step="0.01" inputmode="decimal"');
@@ -223,7 +229,7 @@
    ['Aceptados',counts.aceptado||0],['Sin respuesta',counts.sin_respuesta||0],['Rechazados',counts.rechazado||0]]
    .map(([l,n])=>'<div class="stat"><b>'+n+'</b>'+esc(l)+'</div>').join('');
   const filtered=records.filter(r=>{
-   const d=r.data,match=[r.ref,d.cliente,d.telefono,d.direccion,d.email].join(' ').toLowerCase().includes(q);
+   const d=r.data,match=[r.ref,d.cliente,d.nifCliente,d.telefono,d.direccion,d.email].join(' ').toLowerCase().includes(q);
    const stateMatch=!f||d.estado===f||(f==='enviado'&&!!d.fechaEnvio);
    const payment=A.payments(d);
    const paymentMatch=!pf||(pf==='partial'&&payment.status==='Pago parcial')||
@@ -255,6 +261,11 @@
  }
  async function saveReport(){
   const err=A.validate(current.data,false);if(err)throw Error(err);
+  if(mailPrefs.oficina||mailPrefs.comercial){
+   current.data.empresa={...(current.data.empresa||company),
+    ...(mailPrefs.oficina?{email:mailPrefs.oficina}:{}),
+    ...(mailPrefs.comercial?{emailComercial:mailPrefs.comercial}:{})};
+  }
   const fp=fingerprint();
   if(current.revision&&fp===savedFingerprint)return clone(current);
   const snap=clone(current),d=snap.data;
@@ -338,18 +349,62 @@
   }
   const r=kind==='measure'?await measurementRecord():await saveReport();await downloadRecord(r,kind);
  }
+ let mailCheck=0;
+ async function invokeMail(body){
+  const {data,error}=await db.functions.invoke('alu-enviar-pdf',{body});
+  if(error){
+   let detail='';
+   try{const response=error.context;if(response?.json){const payload=await response.json();detail=payload.error||''}}catch{}
+   if(detail)throw Error(detail);
+   const code=error.context?.status;
+   if(code===404)throw Error('Falta la función alu-enviar-pdf en Supabase.');
+   if(code===401||code===403)throw Error('Supabase no autorizó el envío. Revisa la sesión y la función de correo.');
+   throw Error('No se pudo contactar con el servicio de correo. Revisa la conexión y la función de Supabase.');
+  }
+  if(data?.error)throw Error(data.error);
+  return data;
+ }
+ async function checkMail(){
+  const check=++mailCheck;
+  $('send-direct').disabled=true;$('email-retry').hidden=true;$('email-account').hidden=true;
+  $('email-sender').textContent=company.email?'Correo de oficina · '+company.email:'Correo de oficina sin configurar.';
+  if(!cloud){
+   $('email-info').textContent='Modo local. Conecta Supabase para enviar automáticamente.';
+   return;
+  }
+  $('email-info').textContent='Comprobando la configuración del correo…';
+  try{
+   const status=await invokeMail({action:'estado'});
+   if(check!==mailCheck||!$('email-dialog').open)return;
+   if(status?.version!==16)throw Error('Actualiza la función alu-enviar-pdf a V16 en Supabase.');
+   mailPrefs={oficina:status.oficina||'',comercial:status.comercial||''};
+   if(!status.listo){
+    $('email-info').textContent='Conecta tu Gmail en Mi correo para enviar con tu cuenta.';
+    $('email-account').hidden=false;return;
+   }
+   $('email-sender').textContent='Remitente Gmail · '+status.remitente+((emailKind==='quote'?status.respuestaComercial:status.respuesta)?' · Respuestas a '+(emailKind==='quote'?status.respuestaComercial:status.respuesta):'');
+   $('email-info').textContent='El PDF se adjuntará automáticamente al enviar.';
+   $('send-direct').disabled=false;
+  }catch(e){
+   if(check!==mailCheck||!$('email-dialog').open)return;
+   $('email-info').textContent=message(e).includes('Datos de envio invalidos')?
+    'Actualiza la función alu-enviar-pdf a la versión 16 en Supabase.':message(e);
+   $('email-retry').hidden=false;
+  }
+ }
  function openEmail(kind='quote'){
   emailKind=kind;
   const err=A.validate(current.data,kind==='quote');if(err)throw Error(err);
   $('email-title').textContent=kind==='quote'?'Enviar presupuesto al cliente':'Enviar parte sin valorar a oficina';
   $('email-label').textContent=kind==='quote'?'Correo del cliente *':'Correo de la oficina *';
-  $('email-to').value=(kind==='quote'?current.data.email:(company.email||current.data.correoOficina))||'';
+  $('email-to').value=(kind==='quote'?current.data.email:(mailPrefs.oficina||company.email||''))||'';
   $('email-subject').value=(kind==='quote'?'Presupuesto ':'Parte de medición ')+current.ref;
   $('email-body').value=kind==='quote'?'Hola, adjuntamos su presupuesto. Quedamos a su disposición para cualquier consulta. Un saludo.':'Hola, adjunto el parte de medición de '+current.data.cliente+' para preparar el presupuesto. Un saludo.';
   $('send-direct').textContent=kind==='quote'?'Enviar presupuesto con PDF':'Enviar parte con PDF';
   $('email-copy').parentElement.hidden=!cloud;
   updateEmailMode();
   $('email-dialog').showModal();
+  void checkMail();
  }
  function updateEmailMode(){
   const auto=cloud;
@@ -357,9 +412,8 @@
   $('email-subject').readOnly=false;$('email-body').readOnly=false;
   $('manual-mail').open=!auto;
   $('share-mail-pdf').hidden=!navigator.share||!navigator.canShare;
-  $('email-info').textContent=auto?
-   'El PDF guardado se adjuntará al correo desde el servidor. El envío requiere configurar Gmail en Supabase.':
-   'Descarga el PDF, abre tu correo, adjúntalo y confirma el envío aquí cuando lo hayas enviado.';
+  // El estado del servidor se muestra al abrir el diálogo y al revisar la conexión.
+  if(!auto)$('email-info').textContent='Descarga el PDF y adjúntalo desde tu correo.';
  }
  $('email-to').addEventListener('input',updateEmailMode);
  $('share-mail-pdf').onclick=()=>run(async()=>{
@@ -383,27 +437,72 @@
   return await saveReport();
  }
  async function directEmail(){
-  const r=await prepareEmail(),requestKey='alu-mail-'+emailKind+'-'+r.id+'-'+r.revision+'-'+$('email-to').value.trim().toLowerCase();
-  let request=read(requestKey,null)||A.id();store(requestKey,request);
-  $('email-info').textContent=emailKind==='quote'?'Enviando el presupuesto…':'Enviando el parte a oficina…';
-  await storedPdf(r,emailKind);
-  const {data,error}=await db.functions.invoke('alu-enviar-pdf',{body:{id:r.id,revision:r.revision,
-   destino:$('email-to').value.trim().toLowerCase(),tipo:emailKind==='quote'?'presupuesto':'medicion',copia:$('email-copy').checked,peticion:request,asunto:$('email-subject').value,mensaje:$('email-body').value}});
-  if(error||!data?.enviado){
-   let msg=data?.error||'No se pudo confirmar el envío. Reintenta la misma petición para evitar duplicados.';
-   if(error?.context?.json){try{const e=await error.context.json();if(e.error)msg=e.error}catch{}}
-   $('email-info').textContent=msg;throw Error(msg);
-  }
-  if(!data.guardado){
-   $('email-info').textContent='El proveedor aceptó el envío, pero no se pudo actualizar el estado. Comprueba el parte antes de reenviar.';
-   toast('Enviado; revisa el estado del presupuesto.');return;
-  }
-  localStorage.removeItem(requestKey);
-  const {data:row,error:readError}=await db.from('alu_partes').select('*').eq('id',r.id).single();
-  if(!readError&&row){current=normalizeRow(row);savedFingerprint=fingerprint();persist();renderEditor()}
-  $('email-dialog').close();toast(emailKind==='quote'?'Envío aceptado y registrado. Pendiente de respuesta.':'Parte enviado y registrado.');
-  if(emailKind==='quote'){stage='follow';renderEditor()}else switchTab('list');
+  const button=$('send-direct'),label=button.textContent;
+  button.disabled=true;button.textContent='Enviando…';
+  $('email-info').textContent='Preparando el PDF y enviando el correo…';
+  try{
+   const r=await prepareEmail(),requestKey='alu-mail-'+emailKind+'-'+r.id+'-'+r.revision+'-'+$('email-to').value.trim().toLowerCase();
+   let request=read(requestKey,null)||A.id();store(requestKey,request);
+   await storedPdf(r,emailKind);
+   const data=await invokeMail({id:r.id,revision:r.revision,
+    destino:$('email-to').value.trim().toLowerCase(),tipo:emailKind==='quote'?'presupuesto':'medicion',
+    copia:$('email-copy').checked,peticion:request,asunto:$('email-subject').value,mensaje:$('email-body').value});
+   if(!data?.enviado)throw Error('No se pudo confirmar el envío. Revisa Enviados de Gmail antes de repetir.');
+   if(!data.guardado){
+    $('email-info').textContent='Gmail aceptó el mensaje, pero no se pudo actualizar el estado. Revisa el presupuesto antes de reenviar.';
+    toast('Correo aceptado por Gmail. Revisa el estado del parte.');return;
+   }
+   localStorage.removeItem(requestKey);
+   const {data:row,error:readError}=await db.from('alu_partes').select('*').eq('id',r.id).single();
+   if(!readError&&row){current=normalizeRow(row);savedFingerprint=fingerprint();persist();renderEditor()}
+   ++mailCheck;$('email-dialog').close();
+   toast(emailKind==='quote'?'Correo del presupuesto enviado correctamente.':'Correo de mediciones enviado a la oficina correctamente.');
+   if(emailKind==='quote'){stage='follow';renderEditor()}else switchTab('list');
+  }catch(e){
+   $('email-info').textContent=message(e)+' Si el envío llegó a iniciarse, comprueba Enviados de Gmail antes de repetir.';
+  }finally{button.textContent=label;button.disabled=false}
  }
+ async function loadMyMail(){
+  if(!cloud||!db){$('mail-status').textContent='Conecta Supabase para configurar el correo.';return}
+  $('mail-status').textContent='Consultando tu cuenta…';
+  try{
+   const status=await invokeMail({action:'estado'});
+   if(status?.version!==16)throw Error('Actualiza la función de correo a V16.');
+   mailPrefs={oficina:status.oficina||'',comercial:status.comercial||''};
+   $('mail-office').value=mailPrefs.oficina||company.email||'';
+   $('mail-commercial').value=mailPrefs.comercial||company.emailComercial||'';
+   $('mail-sender').value=status.remitente||'';
+   $('mail-app-password').value='';
+   $('mail-disconnect').hidden=!status.listo;
+   $('mail-status').textContent=status.listo?'Gmail conectado · '+status.remitente:'Todavía no has conectado Gmail.';
+   $('mail-setup-banner').hidden=!!(status.listo&&mailPrefs.oficina&&mailPrefs.comercial);
+  }catch(e){$('mail-status').textContent=message(e)}
+ }
+ function mailAction(fn){
+  return ()=>run(async()=>{
+   try{await fn()}catch(e){$('mail-status').textContent=message(e)}
+  });
+ }
+ $('mail-setup-open').onclick=()=>switchTab('mail');
+ $('email-account').onclick=()=>{++mailCheck;$('email-dialog').close();switchTab('mail')};
+ $('mail-save-contacts').onclick=mailAction(async()=>{
+  const oficina=$('mail-office').value.trim(),comercial=$('mail-commercial').value.trim();
+  if(!validEmail(oficina)||!validEmail(comercial))throw Error('Indica los dos correos de contacto válidos.');
+  await invokeMail({action:'preferencias',oficina,comercial});
+  await loadMyMail();$('mail-status').textContent='Contactos guardados.';
+ });
+ $('mail-connect').onclick=mailAction(async()=>{
+  const email=$('mail-sender').value.trim(),password=$('mail-app-password').value.replace(/\s/g,'');
+  if(!validEmail(email)||password.length!==16)throw Error('Indica el Gmail y la contraseña de aplicación de 16 caracteres.');
+  $('mail-status').textContent='Comprobando Gmail…';
+  try{await invokeMail({action:'conectar',email,password})}
+  finally{$('mail-app-password').value=''}
+  await loadMyMail();
+ });
+ $('mail-disconnect').onclick=mailAction(async()=>{
+  if(!confirm('¿Desconectar tu Gmail de AluMedidas?'))return;
+  await invokeMail({action:'desconectar'});await loadMyMail();
+ });
  function renderCompany(){
   document.querySelectorAll('[data-company]').forEach(e=>{e.value=company[e.dataset.company]||'';e.disabled=cloud&&role!=='admin'});
   $('default-unit').value=company.unit||'cm';$('default-unit').disabled=cloud&&role!=='admin';
@@ -415,7 +514,8 @@
   const next={...company};
   document.querySelectorAll('[data-company]').forEach(e=>next[e.dataset.company]=e.value.trim());
   next.unit=$('default-unit').value;if(!next.nombre)throw Error('Indica el nombre de la empresa.');
-  if(next.email&&!validEmail(next.email))throw Error('Correo de empresa inválido.');
+  if(next.email&&!validEmail(next.email))throw Error('Correo de oficina inválido.');
+  if(next.emailComercial&&!validEmail(next.emailComercial))throw Error('Correo comercial inválido.');
   if(cloud){const {error}=await db.rpc('alu_empresa_set',{p_datos:next});if(error)throw error}
   else store('alumedidas-demo-company',next);
   company=next;toast('Datos de empresa guardados.');
@@ -436,6 +536,8 @@
    '</div></div>').join('')||'<p class="muted">No hay solicitudes todavía.</p>';
  }
  async function enter(u){
+  mailPrefs={oficina:'',comercial:''};$('mail-app-password').value='';
+  $('mail-setup-banner').hidden=true;
   const gen=++authGeneration;user=u;role='';current=null;$('shell').hidden=true;$('auth').hidden=false;
   $('auth-form').hidden=!!u;$('auth-logout').hidden=!u;
   if(!u){$('auth-message').textContent='Inicia sesión o crea una cuenta.';return}
@@ -460,6 +562,13 @@
   $('identity').textContent=user.email+' · '+(role==='admin'?'Administrador':'Medidor');
   $('mode').textContent='Empresa conectada · Los partes se comparten con el equipo autorizado.';
   switchTab('editor');await refreshList();if(role==='admin')await loadTeam(true);
+  try{
+   const status=await invokeMail({action:'estado'});
+   if(status?.version===16){
+    mailPrefs={oficina:status.oficina||'',comercial:status.comercial||''};
+    $('mail-setup-banner').hidden=!!(status.listo&&mailPrefs.oficina&&mailPrefs.comercial);
+   }
+  }catch{}
  }
  async function init(){
   $('estado').innerHTML=Object.entries(A.states).map(([v,l])=>'<option value="'+v+'"'+(['pendiente_respuesta','aceptado','rechazado','sin_respuesta','pendiente_envio','pendiente_valorar','borrador','enviado'].includes(v)?'':' hidden')+'>'+esc(l)+'</option>').join('');
@@ -499,7 +608,7 @@
   const el=e.target;if(el.dataset.i===undefined||!el.dataset.k)return;
   const i=current.data.items[Number(el.dataset.i)],target=el.dataset.p===undefined?i:i.paneles[Number(el.dataset.p)];
   if(!target)return;
-  const k=el.dataset.k,dimension=['ancho','alto','ladoB','ladoC'].includes(k);
+  const k=el.dataset.k,dimension=['ancho','alto','ladoB','ladoC','vidrioAncho','vidrioAlto'].includes(k);
   if(dimension)target[k]=Math.round(A.number(el.value)*A.units[current.data.unit]);
   else if(['hojas','fijas','moviles','cantidad','precio','extras','mosCantidad','mosPrecio','vidrioPrecio','vidrioArea'].includes(k))target[k]=el.value===''&&k==='precio'?null:A.number(el.value);
   else target[k]=el.value;
@@ -623,6 +732,8 @@
  $('email-measure').onclick=()=>run(async()=>openEmail('measure'));
  $('close-email').onclick=()=>$('email-dialog').close();
  $('send-direct').onclick=()=>run(directEmail);
+ $('email-retry').onclick=()=>void checkMail();
+ $('email-dialog').addEventListener('close',()=>{++mailCheck});
  $('download-pdf').onclick=()=>run(async()=>{const r=await prepareEmail();await downloadRecord(r,emailKind);toast('PDF descargado. Adjunta el archivo al correo.')});
  $('open-mail').onclick=()=>run(async()=>{
   const r=await prepareEmail();const subject=(emailKind==='quote'?'Presupuesto ':'Parte de medición ')+r.ref;
@@ -686,70 +797,67 @@
  const isIOS=/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
  const isMobile=isIOS||/Android|Mobile|IEMobile|Opera Mini/i.test(navigator.userAgent);
  const inApp=/WhatsApp|Instagram|FBAN|FBAV|Messenger|Line\//i.test(navigator.userAgent);
- function installHelp(reason){
-  const launch=$('mobile-launch');if(launch.open)launch.close();
-  $('install-status').textContent=reason;
+ function installSteps(){
   const steps=inApp?[
    'Abre el menú de esta ventana y elige Abrir en Chrome o Safari.',
-   'Si no aparece esa opción, copia el enlace y pégalo en Chrome o Safari.',
-   'En el navegador, usa su menú para añadir AluMedidas a la pantalla de inicio.'
+   'Si no aparece, pulsa Copiar enlace y pégalo en Chrome o Safari.',
+   'En el navegador, usa su menú para añadir la app a la pantalla de inicio.'
   ]:isIOS?[
-   'Abre esta página en Safari.',
-   'Pulsa Compartir (el cuadrado con una flecha hacia arriba).',
-   'Pulsa Añadir a pantalla de inicio y confirma Añadir. Activa Abrir como app web si aparece.'
+   'Abre esta dirección en Safari.',
+   'Pulsa Compartir, el cuadrado con una flecha hacia arriba.',
+   'Elige Añadir a pantalla de inicio y confirma Añadir.'
+  ]:isMobile?[
+   'Abre esta dirección en Chrome.',
+   'Pulsa los tres puntos ⋮ del navegador.',
+   'Elige Instalar aplicación o Añadir a pantalla de inicio y confirma.'
   ]:[
-   'En Android abre esta página en Chrome.',
-   'Pulsa los tres puntos del menú de Chrome.',
-   'Elige Instalar aplicación o Añadir a pantalla de inicio y confirma.',
-   'En ordenador, usa el icono de instalación de la barra de direcciones o el menú de Chrome.'
+   'En Chrome, busca el icono de instalación en la barra de direcciones.',
+   'También puedes abrir el menú de Chrome y buscar Instalar página como aplicación.'
   ];
   $('install-steps').replaceChildren(...steps.map(step=>{const li=document.createElement('li');li.textContent=step;return li}));
-  const dialog=$('install-dialog');if(!dialog.open)dialog.showModal();
+ }
+ function showInstall(){
+  $('install-panel').hidden=false;$('install').hidden=true;installSteps();
+ }
+ function hideInstall(){
+  $('install-panel').hidden=true;$('install').hidden=isStandalone();
  }
  async function requestInstall(){
-  if(isStandalone()){$('install').hidden=true;return}
-  if(inApp){installHelp('Abre AluMedidas en el navegador del móvil para instalarla.');return}
-  if(installEvent){
-   const event=installEvent;installEvent=null;
-   try{
-    await event.prompt();
-    const choice=await event.userChoice;
-    if(choice?.outcome==='accepted'){
-     if($('mobile-launch').open)$('mobile-launch').close();
-     return;
-    }
-    installHelp('La instalación no se ha completado. Puedes intentarlo desde el menú del navegador.');
-    return;
-   }catch{/* El navegador puede haber descartado la solicitud. */}
+  if(isStandalone()){hideInstall();return}
+  showInstall();
+  const event=window.aluInstallPrompt;
+  if(inApp||!event){
+   $('install-status').textContent='El navegador no ha ofrecido la instalación automática. Sigue los pasos de abajo.';
+   return;
   }
-  installHelp('El navegador no ha abierto el aviso automático. Sigue estos pasos para instalarla.');
+  window.aluInstallPrompt=null;
+  try{
+   // Se solicita directamente desde el toque del usuario, sin abrir ventanas intermedias.
+   const result=event.prompt();
+   await result;
+   const choice=await event.userChoice;
+   if(choice?.outcome==='accepted'){
+    $('install-status').textContent='Instalación solicitada. Comprueba la pantalla de inicio.';
+   }else{
+    $('install-status').textContent='Instalación cancelada. Puedes usar los pasos de abajo.';
+   }
+  }catch{
+   $('install-status').textContent='No se pudo abrir el aviso. Sigue los pasos de abajo.';
+  }
  }
- window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvent=e});
- window.addEventListener('appinstalled',()=>{
-  installEvent=null;$('install').hidden=true;
-  if($('mobile-launch').open)$('mobile-launch').close();
-  if($('install-dialog').open)$('install-dialog').close();
- });
+ window.addEventListener('appinstalled',()=>{window.aluInstallPrompt=null;hideInstall();$('install').hidden=true});
  $('install').onclick=requestInstall;
- $('mobile-install').onclick=requestInstall;
- $('mobile-use').onclick=()=>$('mobile-launch').close();
- $('install-close').onclick=()=>$('install-dialog').close();
- async function copyInstallLink(target='install-status'){
+ $('install-now').onclick=requestInstall;
+ $('install-continue').onclick=hideInstall;
+ $('install-copy-link').onclick=async()=>{
   const url=location.origin+location.pathname;
   try{
    if(!navigator.clipboard||!window.isSecureContext)throw Error('clipboard');
    await navigator.clipboard.writeText(url);
-   $(target).textContent='Enlace copiado. Pégalo en Chrome o Safari.';
+   $('install-status').textContent='Enlace copiado. Pégalo en Chrome o Safari.';
   }catch{window.prompt('Copia este enlace y ábrelo en el navegador',url)}
- }
- $('install-copy-link').onclick=()=>copyInstallLink();
- $('mobile-copy').onclick=()=>copyInstallLink('mobile-help');
- if(isStandalone())$('install').hidden=true;
- else if(isMobile){
-  try{$('mobile-launch').showModal()}catch{
-   $('install-help').hidden=false;
-   $('install-help').textContent='Puedes usar AluMedidas aquí o pulsar Instalar app.';
-  }
- }
+ };
+ if(isStandalone())hideInstall();
+ else if(isMobile)showInstall();
  init();
 })();

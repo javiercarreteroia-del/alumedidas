@@ -9,13 +9,31 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="stylesheet" href="styles.css">
 <title>AluMedidas</title>
+<script>
+window.aluInstallPrompt=null;
+window.addEventListener('beforeinstallprompt',function(e){
+ e.preventDefault();window.aluInstallPrompt=e;
+});
+</script>
 </head>
 <body>
 <header class="top">
  <div class="brand"><img src="icon-192.png" alt="" width="42" height="42"><div><strong>AluMedidas</strong><small>Partes y presupuestos</small></div></div>
  <button id="install" class="ghost" type="button">Instalar app</button>
 </header>
-<div id="install-help" class="notice" hidden></div>
+<section id="install-panel" class="card install-panel" hidden aria-labelledby="install-title">
+ <h2 id="install-title">Instalar AluMedidas</h2>
+ <p id="install-status" role="status">Instala AluMedidas en la pantalla de inicio o sigue usando la web.</p>
+ <div class="actions">
+  <button id="install-now" type="button">Instalar app</button>
+  <button id="install-continue" class="secondary" type="button">Seguir usando la web</button>
+ </div>
+ <div id="install-manual">
+  <p><strong>Si no aparece el aviso de instalación</strong></p>
+  <ol id="install-steps"></ol>
+  <button id="install-copy-link" class="secondary" type="button">Copiar enlace</button>
+ </div>
+</section>
 <section id="auth" class="auth card" hidden>
  <h1>AluMedidas</h1><p class="muted">Entra en la aplicación o crea tu cuenta para solicitar acceso.</p>
  <p id="auth-message" role="status">Conectando…</p>
@@ -32,9 +50,14 @@
   <button data-tab="list">Presupuestos</button>
   <button data-tab="catalog">Tipos de elementos</button>
   <button data-tab="company">Empresa</button>
+  <button data-tab="mail">Mi correo</button>
   <button data-tab="team" id="team-tab" hidden>Equipo <span id="team-count" class="team-count" hidden></span></button>
  </nav>
  <div id="mode" class="notice"></div>
+ <div id="mail-setup-banner" class="notice" hidden>
+  Configura tus correos para enviar desde tu cuenta.
+  <button id="mail-setup-open" class="secondary" type="button">Configurar Mi correo</button>
+ </div>
  <main>
   <section id="editor" class="page">
    <div class="page-title"><div><p class="eyebrow">MEDICIÓN EN OBRA</p><h1 id="editor-title">Nuevo parte</h1><p id="reference" class="muted"></p></div><button id="new" class="secondary" type="button">Nuevo cliente</button></div>
@@ -42,6 +65,7 @@
     <h2>Datos del cliente</h2>
     <div class="grid">
      <label>Cliente *<input data-field="cliente" autocomplete="name" placeholder="Nombre o empresa" maxlength="160"></label>
+     <label>NIF / CIF del cliente<input data-field="nifCliente" placeholder="Ej. 12345678Z o B12345678" maxlength="40" autocapitalize="characters"></label>
      <label>Teléfono *<input data-field="telefono" type="tel" autocomplete="tel" placeholder="Número de contacto" maxlength="40"></label>
      <label class="wide">Dirección de la obra *<input data-field="direccion" autocomplete="street-address" placeholder="Calle, número, localidad y código postal" maxlength="300"></label>
      <label>Correo del cliente<input data-field="email" type="email" placeholder="Opcional" maxlength="200"></label>
@@ -132,35 +156,41 @@
     <label>NIF / CIF<input data-company="nif" maxlength="40"></label>
     <label class="wide">Dirección<input data-company="direccion" maxlength="300"></label>
     <label>Teléfono<input data-company="telefono" type="tel" maxlength="40"></label>
-    <label>Correo<input data-company="email" type="email" maxlength="200"></label>
+    <label>Correo comercial<input data-company="emailComercial" type="email" maxlength="200" placeholder="comercial@empresa.es"></label>
+    <label>Correo de oficina<input data-company="email" type="email" maxlength="200" placeholder="oficina@empresa.es"></label>
     <label>Unidad habitual<select id="default-unit"><option value="cm">Centímetros</option><option value="m">Metros</option><option value="mm">Milímetros</option></select></label>
    </div><button id="save-company">Guardar empresa</button><p class="muted" id="company-help"></p></div>
   </section>
+  <section id="mail" class="page" hidden>
+   <h1>Mi correo</h1>
+   <div class="card">
+    <h2>Mis contactos</h2>
+    <p class="muted">Cada usuario guarda sus propias direcciones de oficina y comercial.</p>
+    <div class="grid">
+     <label>Correo de oficina<input id="mail-office" type="email" maxlength="254" placeholder="oficina@empresa.es"></label>
+     <label>Correo comercial<input id="mail-commercial" type="email" maxlength="254" placeholder="comercial@empresa.es"></label>
+    </div>
+    <button id="mail-save-contacts" type="button">Guardar contactos</button>
+   </div>
+   <div class="card">
+    <h2>Gmail para enviar</h2>
+    <p class="muted">Conecta el Gmail desde el que quieres enviar. Google requiere una contraseña de aplicación para esta conexión.</p>
+    <div class="grid">
+     <label>Gmail remitente<input id="mail-sender" type="email" autocomplete="email" maxlength="254" placeholder="tu@gmail.com"></label>
+     <label>Contraseña de aplicación<input id="mail-app-password" type="password" autocomplete="new-password" maxlength="24"></label>
+    </div>
+    <p><a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">Crear contraseña de aplicación en Google</a></p>
+    <div class="actions">
+     <button id="mail-connect" type="button">Conectar Gmail</button>
+     <button id="mail-disconnect" class="secondary" type="button" hidden>Desconectar Gmail</button>
+    </div>
+   </div>
+   <p id="mail-status" class="muted" role="status"></p>
+  </section>
   <section id="team" class="page" hidden><h1>Equipo</h1><div class="card"><p>Las solicitudes nuevas aparecen aquí después de confirmar el correo. Autoriza o deniega el acceso desde esta lista.</p><div class="actions"><button id="refresh-team" class="secondary">Actualizar</button><button id="share-app" class="secondary">Compartir enlace</button></div><p id="team-mail-status" class="muted"></p><div id="team-list"></div></div></section>
  </main>
- <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v11.0</span></footer>
+ <footer><span id="identity"></span><button id="logout" class="secondary" hidden>Cerrar sesión</button><span>AluMedidas · v16.0</span></footer>
 </div>
-<dialog id="mobile-launch" aria-labelledby="mobile-launch-title">
- <div class="launch-brand"><img src="icon-192.png" alt="" width="56" height="56"></div>
- <h2 id="mobile-launch-title">Abrir AluMedidas</h2>
- <p>Usa la aplicación ahora o añádela a la pantalla de inicio de tu móvil.</p>
- <div class="actions launch-actions">
-  <button id="mobile-use" type="button">Usar AluMedidas ahora</button>
-  <button id="mobile-install" class="secondary" type="button">Instalar en el móvil</button>
- </div>
- <p id="mobile-help" class="muted" role="status" hidden></p>
- <button id="mobile-copy" class="ghost" type="button" hidden>Copiar enlace</button>
-</dialog>
-<dialog id="install-dialog" aria-labelledby="install-title">
- <h2 id="install-title">Instalar AluMedidas</h2>
- <p id="install-status" role="status"></p>
- <ol id="install-steps"></ol>
- <p class="muted">La opción de instalación depende del navegador. Si ya tienes AluMedidas instalada, búscala en la pantalla de inicio.</p>
- <div class="actions">
-  <button id="install-copy-link" class="secondary" type="button">Copiar enlace</button>
-  <button id="install-close" type="button">Cerrar</button>
- </div>
-</dialog>
 <dialog id="preview-dialog">
  <h2>Presupuesto adjunto</h2>
  <iframe id="preview-frame" title="Vista previa del presupuesto PDF"></iframe>
@@ -169,14 +199,17 @@
 </dialog>
 <dialog id="email-dialog">
  <h2 id="email-title">Enviar presupuesto al cliente</h2>
+ <p id="email-sender" class="muted">Consultando el remitente…</p>
  <p>Indica el correo de destino. El PDF se adjuntará al envío.</p>
  <label><span id="email-label">Correo del cliente *</span><input id="email-to" type="email" placeholder="cliente@ejemplo.es"></label>
- <label class="check"><input id="email-copy" type="checkbox" checked> Enviarme una copia</label>
+ <label class="check"><input id="email-copy" type="checkbox" checked> Enviarme una copia a mi cuenta de acceso</label>
  <label>Asunto<input id="email-subject" maxlength="160"></label>
  <label>Mensaje<textarea id="email-body" rows="5" maxlength="2000"></textarea></label>
  <p id="email-info" class="muted" role="status"></p>
  <div class="actions">
-  <button id="send-direct" hidden>Enviar con PDF</button>
+  <button id="send-direct" type="button" hidden>Enviar con PDF</button>
+  <button id="email-retry" type="button" class="secondary" hidden>Revisar conexión</button>
+  <button id="email-account" type="button" class="secondary" hidden>Configurar Mi correo</button>
 
 
  </div>

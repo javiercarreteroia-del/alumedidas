@@ -23,10 +23,10 @@
   function field(label,v){if(v!==''&&v!==null&&v!==undefined)text(label+': '+v)}
   header();
   field('Referencia',record.ref);field('Fecha de medición',A.date(d.fecha));
-  field('Cliente',d.cliente);field('Teléfono',d.telefono);field('Dirección de obra',d.direccion);
+  field('Cliente',d.cliente);field('NIF / CIF del cliente',d.nifCliente);field('Teléfono',d.telefono);field('Dirección de obra',d.direccion);
   field('Correo del cliente',d.email);field('Medidor',d.medidor);
-  const c=d.empresa||{};field('Empresa',c.nombre);field('NIF / CIF',c.nif);
-  field('Dirección empresa',c.direccion);field('Teléfono empresa',c.telefono);field('Correo empresa',c.email);
+  const c=d.empresa||{};field('Empresa',c.nombre);field('NIF / CIF empresa',c.nif);
+  field('Dirección empresa',c.direccion);field('Teléfono empresa',c.telefono);field('Correo comercial',c.emailComercial);field('Correo de oficina',c.email);
   y+=3;rule();
   const totals=A.totals(d);
   d.items.forEach((i,n)=>{
@@ -49,8 +49,15 @@
     field('Color persiana',i.colorPersiana);field('Detalles persiana',i.detallePersiana);
    }
    if(!['cristal','mosquitera'].includes(i.tipo))field('Mosquitera',i.mosTipo&&i.mosTipo!=='Sin mosquitera'?i.mosTipo+' · '+i.mosCantidad+' por elemento':'Sin mosquitera');
-   if(i.tipo!=='mosquitera'){field('Cristal',i.vidrio);field('Composición',i.vidrioDetalle);field('Espesor vidrio',i.espesor?i.espesor+' mm':'')}
+   if(i.tipo!=='mosquitera'){
+    field('Cristal',i.vidrio);
+    if(i.vidrioAncho&&i.vidrioAlto)field('Cristal ancho × alto',A.dim(i.vidrioAncho,d.unit)+' × '+A.dim(i.vidrioAlto,d.unit)+' '+d.unit);
+    field('Composición',i.vidrioDetalle);field('Espesor vidrio',i.espesor?i.espesor+' mm':'');
+   }
    (i.paneles||[]).forEach((p,k)=>{if(p.ancho||p.alto||p.tipo)field('Hoja '+(k+1),[p.tipo,p.ancho&&p.alto?A.dim(p.ancho,d.unit)+' × '+A.dim(p.alto,d.unit)+' '+d.unit:''].filter(Boolean).join(' · '))});
+   (i.paneles||[]).forEach((p,k)=>{
+    if(p.vidrioAncho&&p.vidrioAlto)field('Cristal hoja '+(k+1)+' ancho × alto',A.dim(p.vidrioAncho,d.unit)+' × '+A.dim(p.vidrioAlto,d.unit)+' '+d.unit);
+   });
    field('Observaciones',i.notas);
    if(quote){field('Precio base',A.money(i.precio)+(i.basePrecio==='m2'?' / m²':' / unidad'));
     if(totals.lines[n].glass)field('Cristal ('+totals.lines[n].glassArea.toFixed(3)+' m²)',A.money(totals.lines[n].glass));

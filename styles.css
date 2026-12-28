@@ -79,3 +79,9 @@ dialog::backdrop{background:#101518aa}
 
 #preview-dialog{width:min(900px,96vw)}#preview-frame{width:100%;height:65vh;border:1px solid var(--line);background:white}.preview-link{color:var(--teal-dark);padding:.7rem}
 #editor[data-external="true"] .item-card > .muted:not(.measure-summary){display:none}
+
+.install-panel{max-width:680px;margin:12px auto;padding:18px;border:1px solid #718387}
+.install-panel h2{margin-top:0}
+.install-panel ol{padding-left:1.5rem;line-height:1.55}
+.install-panel .actions{margin:12px 0}
+#install-manual{border-top:1px solid #455357;margin-top:14px;padding-top:4px}

@@ -24,10 +24,10 @@
  const date=s=>s?String(s).split('-').reverse().join('/'):'—';
  const item=()=>({tipo:'ventana',apertura:'Oscilobatiente',sentido:'Por definir',hojas:1,
   layout:layouts[0],fijas:1,moviles:1,ancho:0,alto:0,ladoB:0,ladoC:0,
-  vidrio:glass[0],vidrioDetalle:'',espesor:'',serie:'',colorExt:'',colorInt:'',
+  vidrio:glass[0],vidrioDetalle:'',espesor:'',vidrioAncho:0,vidrioAlto:0,serie:'',colorExt:'',colorInt:'',
   persiana:'No lleva',tipoPersiana:'Por definir',motorPersiana:'Por definir',recogedorPersiana:'Por definir',ladoRecogedor:'Por definir',colorPersiana:'',detallePersiana:'',
   ubicacion:'',cantidad:1,precio:null,basePrecio:'unidad',extras:0,notas:'',paneles:[],mosTipo:'Sin mosquitera',mosCantidad:0,mosPrecio:0,vidrioPrecio:0,vidrioArea:0});
- const draft=(empresa,unit='cm')=>({cliente:'',telefono:'',direccion:'',email:'',fecha:today(),
+ const draft=(empresa,unit='cm')=>({cliente:'',nifCliente:'',telefono:'',direccion:'',email:'',fecha:today(),
   medidor:'',unit,items:[item()],estado:'pendiente_valorar',pagos:[],fechaEnvio:'',emailEnviado:'',seguimiento:'',descuento:0,iva:21,
   notas:'',empresa:{...empresa}});
  function panelCount(i){if(['cristal','mosquitera'].includes(i.tipo))return 1;return i.tipo==='mampara'?number(i.fijas)+number(i.moviles):number(i.hojas)}
@@ -37,7 +37,14 @@
    if(i.tipo==='mampara'&&['Angular (L)','En U'].includes(i.layout))front+=number(i.ladoB);
    if(i.tipo==='mampara'&&i.layout==='En U')front+=number(i.ladoC);
    let area=front*number(i.alto)/1e6;
-   const glassArea=number(i.vidrioArea)>0?number(i.vidrioArea):area;
+   // Medidas reales de vidrio por elemento. Las medidas individuales prevalecen.
+   const count=Math.max(0,Math.min(8,Math.floor(panelCount(i))));
+   const paneAreas=Array.from({length:count},(_,n)=>{
+    const p=i.paneles?.[n]||{},w=number(p.vidrioAncho)||number(i.vidrioAncho),h=number(p.vidrioAlto)||number(i.vidrioAlto);
+    return w>0&&h>0?w*h/1e6:null;
+   });
+   const measured=paneAreas.length&&paneAreas.every(v=>v!==null)?paneAreas.reduce((a,b)=>a+b,0):null;
+   const glassArea=number(i.vidrioArea)>0?number(i.vidrioArea):(measured??area);
    const glass=round(number(i.vidrioPrecio)*glassArea);
    const screen=round(number(i.mosPrecio)*number(i.mosCantidad));
    let unit=round(number(i.precio)*(i.basePrecio==='m2'?area:1)+number(i.extras)+glass+screen);
@@ -67,6 +74,7 @@
    if(((i.tipo!=='mosquitera'&&i.vidrio==='Otro')||i.apertura==='Otra'||(i.tipo==='mampara'&&i.layout==='Otro'))&&!i.vidrioDetalle.trim()&&!i.notas.trim())return prefix+'describe la opción personalizada en detalle o notas.';
    if([i.precio,i.extras,i.vidrioPrecio,i.vidrioArea,i.mosPrecio,i.mosCantidad].some(v=>number(v)<0))return prefix+'revisa los precios y extras.';
    if(!Number.isInteger(number(i.mosCantidad))||number(i.mosCantidad)>8)return prefix+'revisa la cantidad de mosquiteras.';
+   if([i,...(i.paneles||[])].some(p=>number(p.vidrioAncho)<0||number(p.vidrioAlto)<0||(number(p.vidrioAncho)>0)!==(number(p.vidrioAlto)>0)))return prefix+'completa el ancho y el alto de cada cristal indicado.';
    if((i.paneles||[]).some(p=>(number(p.ancho)>0)!==(number(p.alto)>0)))return prefix+'completa ancho y alto de cada hoja indicada.';
    if(quote&&!d.pdfExterno&&number(i.precio)<=0)return prefix+'introduce un precio para generar el presupuesto.';
   }
